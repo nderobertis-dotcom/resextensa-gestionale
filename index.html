@@ -1292,6 +1292,18 @@ if (typeof SUPABASE_URL === 'undefined') {
                 <div class="modal-label" style="color:var(--text3)">Lordo prove in lettere <span style="font-size:10px">(auto)</span></div>
                 <input class="edit-input" id="ctr-lordo-prove-lettere" readonly style="background:var(--surface);font-size:11px;color:var(--text2)">
               </div>
+              <div>
+                <div class="modal-label">N° giornate di prova <span style="font-weight:400;font-size:10px;color:var(--text3)">(facoltativo)</span></div>
+                <input class="edit-input" id="ctr-gg-prove" type="number" min="0" step="1" placeholder="es. 10">
+              </div>
+              <div>
+                <div class="modal-label">Tipo giornata <span style="font-weight:400;font-size:10px;color:var(--text3)">(facoltativo)</span></div>
+                <select class="edit-input" id="ctr-tipo-giornata-prove">
+                  <option value="">— non specificato —</option>
+                  <option value="intera">Giornata intera</option>
+                  <option value="mezza">Mezza giornata</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1304,10 +1316,23 @@ if (typeof SUPABASE_URL === 'undefined') {
             <input class="edit-input" id="ctr-citta-firma" value="Bari">
           </div>
 
-          <!-- Calendario -->
+          <!-- Calendario strutturato -->
           <div style="grid-column:1/-1">
-            <div class="modal-label">Calendario attività <span style="font-size:10px;color:var(--text3);font-weight:400">— una riga per ogni giornata (facoltativo)</span></div>
-            <textarea class="edit-input" id="ctr-calendario" rows="5" placeholder="25/08/2026 Viaggio&#10;dal 26/08/2026 al 30/08/2026 prove presso Borgo Acqua Paola in Bracciano (RM)&#10;31/08/2026 Viaggio per Torino&#10;01/09/2026 Prove&#10;02/09/2026 Viaggio di rientro" style="font-family:'DM Mono',monospace;font-size:12px;resize:vertical"></textarea>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+              <div class="modal-label" style="margin-bottom:0">Calendario attività <span style="font-size:10px;color:var(--text3);font-weight:400">— una riga per giornata</span></div>
+              <button onclick="aggiungiRigaCalendario()" style="background:var(--accent);color:#fff;border:none;border-radius:5px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer">+ Aggiungi</button>
+            </div>
+            <div style="display:grid;grid-template-columns:110px 110px 90px 1fr 1fr auto;gap:4px;align-items:center;margin-bottom:4px;padding:0 2px">
+              <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text3);font-weight:700">Data</div>
+              <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text3);font-weight:700">Tipo</div>
+              <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text3);font-weight:700">Giornata</div>
+              <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text3);font-weight:700">Spettacolo</div>
+              <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text3);font-weight:700">Note</div>
+              <div></div>
+            </div>
+            <div id="ctr-calendario-lista" style="display:flex;flex-direction:column;gap:4px">
+              <!-- Righe dinamiche calendario -->
+            </div>
           </div>
 
           <!-- Spettacoli -->
@@ -1454,12 +1479,22 @@ if (typeof SUPABASE_URL === 'undefined') {
   <div style="padding:12px 20px;border-bottom:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
     <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600;white-space:nowrap">Filtri</div>
 
-    <!-- Nominativo -->
-    <div style="display:flex;flex-direction:column;gap:3px;min-width:200px">
+    <!-- Nominativo multi-select -->
+    <div style="display:flex;flex-direction:column;gap:3px;position:relative" id="ragib-nome-wrap">
       <label style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em">Nominativo</label>
-      <select id="ragib-filtro-nome" onchange="renderRiepilogoAgib()" style="font-size:12px;padding:5px 8px">
-        <option value="">Tutti</option>
-      </select>
+      <button id="ragib-nome-btn" onclick="toggleRagibNomeDropdown(event)"
+        style="font-size:12px;padding:5px 28px 5px 8px;min-width:220px;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer;color:var(--text);position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+        Tutti
+        <span style="position:absolute;right:7px;top:50%;transform:translateY(-50%);font-size:9px;color:var(--text3)">▼</span>
+      </button>
+      <div id="ragib-nome-dropdown"
+        style="display:none;position:absolute;top:100%;left:0;z-index:100;background:var(--surface);border:1px solid var(--border);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.12);min-width:260px;max-height:280px;overflow-y:auto;padding:6px 0;margin-top:3px">
+        <div style="padding:6px 10px;border-bottom:1px solid var(--border);display:flex;gap:8px">
+          <button onclick="ragibNomeSelezioneAll(true)"  style="font-size:10px;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--surface);cursor:pointer;color:var(--text3)">Tutti</button>
+          <button onclick="ragibNomeSelezioneAll(false)" style="font-size:10px;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--surface);cursor:pointer;color:var(--text3)">Nessuno</button>
+        </div>
+        <div id="ragib-nome-list" style="padding:4px 0"></div>
+      </div>
     </div>
 
     <!-- Mese da -->
@@ -1934,6 +1969,15 @@ const ADMINS = [
   'resextensadancecompany@gmail.com',
 ];
 // ─────────────────────────────────────────────────────────────────────────────
+
+// chiude dropdown nominativo riepilogo se si clicca fuori
+document.addEventListener('click', e => {
+  const wrap = document.getElementById('ragib-nome-wrap');
+  if (wrap && !wrap.contains(e.target)) {
+    const dd = document.getElementById('ragib-nome-dropdown');
+    if (dd) dd.style.display = 'none';
+  }
+});
 
 // ─── AUTH ─────────────────────────────────────────────────────────────────────
 window.onload = () => {
@@ -5528,6 +5572,80 @@ function raccogliSpettacoli() {
   })).filter(s => s.nome || s.data || s.citta || s.teatro);
 }
 
+function aggiungiRigaCalendario(dati) {
+  const lista = document.getElementById('ctr-calendario-lista');
+  if (!lista) return;
+  const riga = document.createElement('div');
+  riga.style.cssText = 'display:grid;grid-template-columns:110px 110px 90px 1fr 1fr auto;gap:4px;align-items:center';
+  const tipoVal    = dati?.tipo    || '';
+  const giornataVal= dati?.giornata|| 'intera';
+  const spettVal   = dati?.spettacolo || '';
+  const noteVal    = dati?.note    || '';
+  const dataVal    = dati?.data    || '';
+  riga.innerHTML = `
+    <input class="edit-input" type="date" data-cal-field="data" value="${dataVal}" style="font-size:11px;padding:4px 6px" oninput="onCalRigaInput(this)">
+    <select class="edit-input" data-cal-field="tipo" style="font-size:11px;padding:4px 4px" onchange="onCalRigaTipo(this);onCalRigaInput(this)">
+      <option value=""${tipoVal===''?' selected':''}>— tipo —</option>
+      <option value="Prova"${tipoVal==='Prova'?' selected':''}>Prova</option>
+      <option value="Spettacolo"${tipoVal==='Spettacolo'?' selected':''}>Spettacolo</option>
+      <option value="Viaggio"${tipoVal==='Viaggio'?' selected':''}>Viaggio</option>
+      <option value="Altro"${tipoVal==='Altro'?' selected':''}>Altro</option>
+    </select>
+    <select class="edit-input" data-cal-field="giornata" style="font-size:11px;padding:4px 4px" oninput="onCalRigaInput(this)">
+      <option value="intera"${giornataVal==='intera'?' selected':''}>Intera</option>
+      <option value="ridotta"${giornataVal==='ridotta'?' selected':''}>Ridotta</option>
+    </select>
+    <input class="edit-input" data-cal-field="spettacolo" value="${spettVal.replace(/"/g,'&quot;')}" placeholder="Spettacolo" style="font-size:11px;padding:4px 6px" oninput="onCalRigaInput(this)">
+    <input class="edit-input" data-cal-field="note" value="${noteVal.replace(/"/g,'&quot;')}" placeholder="Note" style="font-size:11px;padding:4px 6px" oninput="onCalRigaInput(this)">
+    <button onclick="this.closest('div').remove()" style="background:none;border:none;cursor:pointer;color:var(--cessato);font-size:16px;line-height:1;padding:0 4px" title="Rimuovi">✕</button>
+  `;
+  lista.appendChild(riga);
+  // mostra/nascondi campo spettacolo in base al tipo iniziale
+  const tipoSel = riga.querySelector('[data-cal-field="tipo"]');
+  onCalRigaTipo(tipoSel);
+}
+
+function onCalRigaTipo(el) {
+  const riga = el.closest('div');
+  if (!riga) return;
+  const spettInput = riga.querySelector('[data-cal-field="spettacolo"]');
+  if (!spettInput) return;
+  if (el.value === 'Spettacolo') {
+    spettInput.placeholder = 'Nome spettacolo *';
+    spettInput.style.borderColor = '';
+  } else {
+    spettInput.placeholder = 'Spettacolo (opz.)';
+  }
+}
+
+function onCalRigaInput(el) {
+  // Auto-aggiungi una riga vuota se questa è l'ultima e ha un valore
+  const lista = document.getElementById('ctr-calendario-lista');
+  if (!lista) return;
+  const righe = Array.from(lista.children);
+  const rigaCorrente = el.closest('div');
+  if (!rigaCorrente) return;
+  if (rigaCorrente !== righe[righe.length - 1]) return;
+  // Controlla se la riga ha almeno un valore
+  const hasValue = righe[righe.length-1].querySelector('[data-cal-field="data"]')?.value
+    || righe[righe.length-1].querySelector('[data-cal-field="tipo"]')?.value
+    || righe[righe.length-1].querySelector('[data-cal-field="spettacolo"]')?.value?.trim()
+    || righe[righe.length-1].querySelector('[data-cal-field="note"]')?.value?.trim();
+  if (hasValue) aggiungiRigaCalendario();
+}
+
+function raccogliCalendario() {
+  const lista = document.getElementById('ctr-calendario-lista');
+  if (!lista) return [];
+  return Array.from(lista.children).map(riga => ({
+    data:       riga.querySelector('[data-cal-field="data"]')?.value || '',
+    tipo:       riga.querySelector('[data-cal-field="tipo"]')?.value || '',
+    giornata:   riga.querySelector('[data-cal-field="giornata"]')?.value || 'intera',
+    spettacolo: riga.querySelector('[data-cal-field="spettacolo"]')?.value?.trim() || '',
+    note:       riga.querySelector('[data-cal-field="note"]')?.value?.trim() || '',
+  })).filter(r => r.data || r.tipo || r.spettacolo || r.note);
+}
+
 function aggiornaLettereNetto() {
   const val = document.getElementById('ctr-netto')?.value;
   const el  = document.getElementById('ctr-netto-lettere');
@@ -6092,7 +6210,8 @@ async function modificaContratto(id) {
         set('ctr-lordo', d.lordoNum);
         set('ctr-netto-prove', d.nettoProveNum);
         set('ctr-lordo-prove', d.lordoProveNum);
-        set('ctr-calendario', d.calendario);
+        set('ctr-gg-prove', d.ggProve||'');
+        set('ctr-tipo-giornata-prove', d.tipoGiornataProve||'');
         set('ctr-data-firma', d.dataFirma);
         set('ctr-citta-firma', d.cittaFirma);
         set('ctr-genere', d.genere||'F');
@@ -6112,6 +6231,16 @@ async function modificaContratto(id) {
             riga.querySelector('[data-spett-field="citta"]').value = s.citta || '';
             riga.querySelector('[data-spett-field="teatro"]').value= s.teatro|| '';
           });
+        }
+        // Ripristina righe calendario
+        const listaCal = document.getElementById('ctr-calendario-lista');
+        if (listaCal) {
+          listaCal.innerHTML = '';
+          const calArr = Array.isArray(d.calendarioList) && d.calendarioList.length
+            ? d.calendarioList
+            : (d.calendario ? d.calendario.split('\n').filter(l=>l.trim()).map(l=>({data:'',tipo:'',giornata:'intera',spettacolo:'',note:l.trim()})) : []);
+          calArr.forEach(r => aggiungiRigaCalendario(r));
+          aggiungiRigaCalendario(); // riga vuota finale
         }
         // Elimina vecchio record bozza (silenzioso, nessun confirm)
         _eliminaContrattoById(id);
@@ -6166,7 +6295,8 @@ async function openContrattualistica() {
    'ctr-doc-tipo','ctr-doc-num','ctr-telefono','ctr-email',
    'ctr-qualifica','ctr-netto','ctr-netto-lettere','ctr-lordo','ctr-lordo-lettere',
    'ctr-netto-prove','ctr-netto-prove-lettere','ctr-lordo-prove','ctr-lordo-prove-lettere',
-   'ctr-calendario','ctr-search']
+   'ctr-gg-prove','ctr-tipo-giornata-prove',
+   'ctr-search']
     .forEach(id => { const el = document.getElementById(id); if(el) el.value=''; });
   document.getElementById('ctr-data-firma').value = new Date().toISOString().slice(0,10);
   document.getElementById('ctr-citta-firma').value = 'Bari';
@@ -6174,6 +6304,8 @@ async function openContrattualistica() {
   document.getElementById('ctr-genere').value = 'F';
   const listaSp = document.getElementById('ctr-spettacoli-lista');
   if (listaSp) listaSp.innerHTML = '';
+  const listaCal = document.getElementById('ctr-calendario-lista');
+  if (listaCal) { listaCal.innerHTML = ''; aggiungiRigaCalendario(); }
 
   // Popola select con tutta la rubrica
   const sel = document.getElementById('ctr-select');
@@ -6251,11 +6383,13 @@ async function generaContrattualistica() {
   const lordoNum      = g('ctr-lordo');
   const nettoProveNum = g('ctr-netto-prove');
   const lordoProveNum = g('ctr-lordo-prove');
+  const ggProve       = g('ctr-gg-prove');
+  const tipoGiornataProve = g('ctr-tipo-giornata-prove');
   const netto      = nettoNum      ? `€ ${fmtEuro(nettoNum)} (${numeroInLettere(nettoNum)})` : '';
   const lordo      = lordoNum      ? `€ ${fmtEuro(lordoNum)} (${numeroInLettere(lordoNum)})` : '';
   const nettoProve = nettoProveNum ? `€ ${fmtEuro(nettoProveNum)} (${numeroInLettere(nettoProveNum)})` : '';
   const lordoProve = lordoProveNum ? `€ ${fmtEuro(lordoProveNum)} (${numeroInLettere(lordoProveNum)})` : '';
-  const calendario = g('ctr-calendario');
+  const calendarioList = raccogliCalendario();
   const spettacoliList = raccogliSpettacoli();
 
   if (!nome)       { showToast('Seleziona lo scritturato', 'error'); return; }
@@ -6284,10 +6418,6 @@ async function generaContrattualistica() {
   const art    = genere === 'F' ? 'la' : 'lo';
   const pron   = genere === 'F' ? 'La' : 'Lo';
 
-  // Calendario in lista HTML
-  const calLines = calendario.split('\n').filter(l=>l.trim());
-  const calHtml = calLines.map(l => `<li>${l.trim()}</li>`).join('');
-
   const logoUrl = window.location.origin +
     (window.location.pathname.endsWith('/') ? window.location.pathname :
     window.location.pathname.replace(/\/[^/]*$/, '/')) + 'resextensa_logo.png';
@@ -6298,7 +6428,8 @@ async function generaContrattualistica() {
     tipo: 'contrattualistica',
     nome, nascita, cf, residenza, docTipo, docNum, telefono, email, iban,
     genere, qualifica, spettacolo, nettoNum, lordoNum, nettoProveNum, lordoProveNum,
-    netto, lordo, nettoProve, lordoProve, calendario, spettacoliList, dataFirma, cittaFirma
+    netto, lordo, nettoProve, lordoProve, ggProve, tipoGiornataProve,
+    calendarioList, spettacoliList, dataFirma, cittaFirma
   };
   const nuovoId = await salvaContrattoInArchivio('Contrattualistica', nome, spettacolo, datiSalvataggio, luogoSpettacolo);
   await loadContratti();
@@ -6315,13 +6446,43 @@ async function generaContrattualistica() {
 function buildHTMLContrattualistica(d) {
   const { nome, nascita, cf, residenza, docTipo, docNum, telefono, email, iban,
     genere, qualifica, spettacolo, netto, lordo, nettoProve, lordoProve,
-    calendario, spettacoliList, dataFirma, cittaFirma } = d;
+    calendarioList, calendario, spettacoliList, dataFirma, cittaFirma } = d;
   const S = (genere||'F') === 'F' ? 'a' : 'o';
   const script = `Scritturat${S}`;
   const art    = S === 'a' ? 'lla' : 'llo';   // usato come "a${art}" → "alla/allo"
   const pron   = S === 'a' ? 'La' : 'Lo';
-  const calLines = (calendario||'').split('\n').filter(l=>l.trim());
-  const calHtml = calLines.map(l=>`<li>${l.trim()}</li>`).join('');
+  // Supporto backward-compat: vecchi contratti hanno 'calendario' (stringa), nuovi hanno 'calendarioList' (array)
+  const calHtml = (() => {
+    const list = Array.isArray(calendarioList) && calendarioList.length ? calendarioList : null;
+    if (list) {
+      const rows = list.map(r => {
+        const dataFmt = r.data ? new Date(r.data+'T00:00:00').toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric'}) : '—';
+        const giornataFmt = r.giornata === 'ridotta' ? 'Ridotta' : 'Intera';
+        return `<tr>
+          <td style="padding:3px 6px;border:1px solid #ddd;white-space:nowrap">${dataFmt}</td>
+          <td style="padding:3px 6px;border:1px solid #ddd">${r.tipo||'—'}</td>
+          <td style="padding:3px 6px;border:1px solid #ddd;text-align:center">${giornataFmt}</td>
+          <td style="padding:3px 6px;border:1px solid #ddd">${r.spettacolo||''}</td>
+          <td style="padding:3px 6px;border:1px solid #ddd">${r.note||''}</td>
+        </tr>`;
+      }).join('');
+      return `<table style="width:100%;border-collapse:collapse;font-size:10px;margin-top:4px">
+        <thead><tr style="background:#f0f0f0">
+          <th style="padding:3px 6px;border:1px solid #ddd;text-align:left">Data</th>
+          <th style="padding:3px 6px;border:1px solid #ddd;text-align:left">Tipo</th>
+          <th style="padding:3px 6px;border:1px solid #ddd;text-align:center">Giornata</th>
+          <th style="padding:3px 6px;border:1px solid #ddd;text-align:left">Spettacolo</th>
+          <th style="padding:3px 6px;border:1px solid #ddd;text-align:left">Note</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    } else if (calendario) {
+      // backward compat: vecchio formato stringa
+      const lines = (calendario||'').split('\n').filter(l=>l.trim());
+      return lines.length ? `<ul style="margin:4px 0 0 16px;padding:0">${lines.map(l=>`<li>${l.trim()}</li>`).join('')}</ul>` : '';
+    }
+    return '';
+  })();
   const spettList = Array.isArray(spettacoliList) ? spettacoliList : [];
   const spettHtml = spettList.length ? spettList.map(s => {
     const dataFmt = s.data ? new Date(s.data+'T00:00:00').toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric'}) : '';
@@ -6423,7 +6584,7 @@ function buildHTMLContrattualistica(d) {
     <div class="oggetto-row"><span class="oggetto-lbl">Qualifica professionale: </span><strong>${qualifica}</strong></div>
     <div class="oggetto-row"><span class="oggetto-lbl">Spettacolo: </span><strong>${spettacolo}</strong></div>
     ${calHtml ? `<div class="oggetto-row" style="margin-top:6px"><span class="oggetto-lbl">Calendario attività:</span>
-      <ul style="margin:4px 0 0 16px;padding:0">${calHtml}</ul>
+      ${calHtml}
     </div>` : ''}
     ${spettHtml ? `<div class="oggetto-row" style="margin-top:8px"><span class="oggetto-lbl">Repliche / Spettacoli:</span>
       <table style="width:100%;border-collapse:collapse;margin-top:4px;font-size:10px">
@@ -6447,7 +6608,15 @@ function buildHTMLContrattualistica(d) {
     <div class="art-tit">2. Compenso</div>
     <div class="art-body">
       ${nettoProve
-        ? `Il compenso netto per giornata di <strong>prove</strong> è stabilito in <strong>${nettoProve}</strong>${lordoProve ? `, pari a un lordo di <strong>${lordoProve}</strong>` : ''}.<br>Il compenso netto per giornata di <strong>spettacolo</strong> (7 ore cumulabili; in caso di mezza giornata lavorativa verrà conteggiata la giornata al 50%) è stabilito in <strong>${netto}</strong>${lordo ? `, pari a un lordo di <strong>${lordo}</strong>` : ''}.`
+        ? (() => {
+            const ggProve = d.ggProve ? parseInt(d.ggProve) : null;
+            const tipoGP  = d.tipoGiornataProve;
+            const descGG  = ggProve ? ` per <strong>${ggProve} giornata${ggProve!==1?'e':''} di prova</strong>${tipoGP==='mezza'?' (mezza giornata)':(tipoGP==='intera'?' (giornata intera)':'')}` : '';
+            const descTipoGP = tipoGP==='mezza'
+              ? ' (in caso di mezza giornata di prova il compenso sarà conteggiato al 50%)'
+              : tipoGP==='intera' ? ' (giornata intera di 7 ore cumulabili)' : '';
+            return `Il compenso netto per giornata di <strong>prove</strong> è stabilito in <strong>${nettoProve}</strong>${lordoProve?`, pari a un lordo di <strong>${lordoProve}</strong>`:''}${descGG}${descTipoGP}.<br>Il compenso netto per giornata di <strong>spettacolo</strong> (7 ore cumulabili; in caso di mezza giornata lavorativa verrà conteggiata la giornata al 50%) è stabilito in <strong>${netto}</strong>${lordo?`, pari a un lordo di <strong>${lordo}</strong>`:''}.`;
+          })()
         : `Il compenso netto spettante viene stabilito in <strong>${netto}</strong> a giornata lavorativa di 7 ore cumulabili (in caso di mezza giornata lavorativa verrà conteggiata la giornata al 50%).${lordo ? ` L'importo del compenso lordo è di <strong>${lordo}</strong> per giornata lavorativa.` : ''}`
       }
     </div>
@@ -8977,7 +9146,7 @@ async function migrateTeatriToSupabase() {
     try {
       const r = await sbFetch('/rest/v1/teatri', {
         method: 'POST',
-        prefer: 'return=minimal',
+        prefer: 'return=minimal,resolution=ignore-duplicates',
         body: JSON.stringify({
           nome_struttura: t.nome_struttura,
           indirizzo: t.indirizzo || null,
@@ -8987,7 +9156,11 @@ async function migrateTeatriToSupabase() {
         })
       });
       if (r.status === 409) { skip++; }
-      else if (r.ok) { ok++; }
+      else if (r.ok) {
+        // HTTP 200 con ignore-duplicates = inserito; HTTP 304/no-content = già presente (ignorato)
+        const txt = await r.text().catch(()=>'');
+        if (r.status === 200 || r.status === 201) { ok++; } else { skip++; }
+      }
       else { const txt = await r.text().catch(()=>''); console.warn('Teatro err', t.nome_struttura, r.status, txt); err++; }
     } catch(e) { console.error('Migrazione teatro', t.nome_struttura, e); err++; }
   }
@@ -9522,7 +9695,10 @@ async function openModificaAgibModal(id) {
     div.style.cssText = 'background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px;position:relative';
     const c = contacts.find(x => `${x.cognome} ${x.nome}` === r.cognome_nome);
     const isPA = (r.prima_assunzione||'').toUpperCase() === 'SÌ' || (r.prima_assunzione||'').toUpperCase() === 'SI';
-    const resVal = r.residenza || '';
+    const resVal = r.residenza || (c ? ((c.citta_residenza||'')+(c.indirizzo?', '+c.indirizzo:'')) : '');
+    const cfVal = r.codice_fiscale || c?.codice_fiscale || '';
+    const tipoDocVal = r.tipo_doc || c?.doc_tipo || '';
+    const numDocVal = r.num_doc || c?.doc_num || '';
     div.innerHTML = `
       <button onclick="document.getElementById('agib_riga_${idx}').remove()" style="position:absolute;top:8px;right:8px;background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px">✕</button>
       <input type="hidden" id="agib_comp_id_${idx}" value="${c?.id||''}">
@@ -9532,9 +9708,30 @@ async function openModificaAgibModal(id) {
         <div id="agib_comp_drop_${idx}" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:999;background:var(--surface);border:1px solid var(--border);border-radius:6px;max-height:180px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,0.15)"></div>
       </div>
       <div id="agib_residenza_block_${idx}" style="display:${isPA ? 'block' : 'none'};margin-top:10px;padding:10px;background:var(--surface2);border:1px solid var(--accent,#7c6af7);border-radius:6px">
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--accent,#7c6af7);font-weight:700;margin-bottom:6px">⭐ Prima assunzione — verifica residenza</div>
-        <div class="modal-label">Residenza</div>
-        <input type="text" class="edit-input" id="agib_residenza_${idx}" value="${resVal.replace(/"/g,'&quot;')}" placeholder="Via, Città" style="font-size:12px">
+        <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--accent,#7c6af7);font-weight:700;margin-bottom:8px">⭐ Prima assunzione — verifica dati anagrafici</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div style="grid-column:1/-1">
+            <div class="modal-label">Residenza</div>
+            <input type="text" class="edit-input" id="agib_residenza_${idx}" value="${resVal.replace(/"/g,'&quot;')}" placeholder="Via, Città" style="font-size:12px">
+          </div>
+          <div>
+            <div class="modal-label">Codice Fiscale</div>
+            <input type="text" class="edit-input" id="agib_cf_${idx}" value="${cfVal}" placeholder="RSSMRA80A01H501U" style="font-size:12px;text-transform:uppercase" oninput="this.value=this.value.toUpperCase()">
+          </div>
+          <div>
+            <div class="modal-label">Tipo documento</div>
+            <select class="edit-input" id="agib_doc_tipo_${idx}" style="font-size:12px">
+              <option value="">— seleziona —</option>
+              <option value="CARTA D'IDENTITÀ" ${tipoDocVal==="CARTA D'IDENTITÀ"?'selected':''}>Carta d'identità</option>
+              <option value="PASSAPORTO" ${tipoDocVal==='PASSAPORTO'?'selected':''}>Passaporto</option>
+              <option value="PATENTE" ${tipoDocVal==='PATENTE'?'selected':''}>Patente</option>
+            </select>
+          </div>
+          <div style="grid-column:1/-1">
+            <div class="modal-label">Numero documento</div>
+            <input type="text" class="edit-input" id="agib_doc_num_${idx}" value="${numDocVal}" placeholder="AB1234567" style="font-size:12px;text-transform:uppercase" oninput="this.value=this.value.toUpperCase()">
+          </div>
+        </div>
       </div>`;
     wrap.appendChild(div);
   });
@@ -9614,9 +9811,30 @@ function aggiungiRigaAgib() {
       <div id="agib_comp_drop_${idx}" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:999;background:var(--surface);border:1px solid var(--border);border-radius:6px;max-height:180px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,0.15)"></div>
     </div>
     <div id="agib_residenza_block_${idx}" style="display:none;margin-top:10px;padding:10px;background:var(--surface2);border:1px solid var(--accent,#7c6af7);border-radius:6px">
-      <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--accent,#7c6af7);font-weight:700;margin-bottom:6px">⭐ Prima assunzione — verifica residenza</div>
-      <div class="modal-label">Residenza</div>
-      <input type="text" class="edit-input" id="agib_residenza_${idx}" placeholder="Via, Città" style="font-size:12px">
+      <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--accent,#7c6af7);font-weight:700;margin-bottom:8px">⭐ Prima assunzione — verifica dati anagrafici</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div style="grid-column:1/-1">
+          <div class="modal-label">Residenza</div>
+          <input type="text" class="edit-input" id="agib_residenza_${idx}" placeholder="Via, Città" style="font-size:12px">
+        </div>
+        <div>
+          <div class="modal-label">Codice Fiscale</div>
+          <input type="text" class="edit-input" id="agib_cf_${idx}" placeholder="RSSMRA80A01H501U" style="font-size:12px;text-transform:uppercase" oninput="this.value=this.value.toUpperCase()">
+        </div>
+        <div>
+          <div class="modal-label">Tipo documento</div>
+          <select class="edit-input" id="agib_doc_tipo_${idx}" style="font-size:12px">
+            <option value="">— seleziona —</option>
+            <option value="CARTA D'IDENTITÀ">Carta d'identità</option>
+            <option value="PASSAPORTO">Passaporto</option>
+            <option value="PATENTE">Patente</option>
+          </select>
+        </div>
+        <div style="grid-column:1/-1">
+          <div class="modal-label">Numero documento</div>
+          <input type="text" class="edit-input" id="agib_doc_num_${idx}" placeholder="AB1234567" style="font-size:12px;text-transform:uppercase" oninput="this.value=this.value.toUpperCase()">
+        </div>
+      </div>
     </div>`;
   wrap.appendChild(div);
 }
@@ -9708,11 +9926,23 @@ function selezionaComponenteAgib(idx, contactId, label) {
   if (giaAssunto) {
     resBlock.style.display = 'none';
     resInput.value = '';
+    const cfInput = document.getElementById(`agib_cf_${idx}`);
+    const docTipoSel = document.getElementById(`agib_doc_tipo_${idx}`);
+    const docNumInput = document.getElementById(`agib_doc_num_${idx}`);
+    if (cfInput) cfInput.value = '';
+    if (docTipoSel) docTipoSel.value = '';
+    if (docNumInput) docNumInput.value = '';
   } else {
-    // Prima assunzione: pre-popola dalla rubrica
+    // Prima assunzione: pre-popola dalla rubrica (editabile dall'utente)
     const c = contacts.find(x => String(x.id) === String(contactId));
     const resRubrica = c ? ((c.citta_residenza||'') + (c.indirizzo ? ', '+c.indirizzo : '')) : '';
     resInput.value = resRubrica;
+    const cfInput = document.getElementById(`agib_cf_${idx}`);
+    const docTipoSel = document.getElementById(`agib_doc_tipo_${idx}`);
+    const docNumInput = document.getElementById(`agib_doc_num_${idx}`);
+    if (cfInput) cfInput.value = c?.codice_fiscale || '';
+    if (docTipoSel) docTipoSel.value = c?.doc_tipo || '';
+    if (docNumInput) docNumInput.value = c?.doc_num || '';
     resBlock.style.display = 'block';
   }
 }
@@ -9788,35 +10018,37 @@ async function saveAgib() {
           const rigaEsistente = agibData.find(r=>r.id_pratica===idPratica && r.cognome_nome===cognomeNome);
           if (rigaEsistente) {
             primaAssunzione = rigaEsistente.prima_assunzione || 'NO';
-            cf = rigaEsistente.codice_fiscale || '';
-            // Se è prima assunzione, usa il campo UI (permettendo correzioni); altrimenti mantieni dal foglio
-            const resUIModifica = document.getElementById(`agib_residenza_${idx}`)?.value?.trim();
-            residenza = (primaAssunzione.toUpperCase()==='SÌ' || primaAssunzione.toUpperCase()==='SI') && resUIModifica
-                        ? resUIModifica
-                        : (rigaEsistente.residenza || '');
-            tipoDoc = rigaEsistente.tipo_doc || '';
-            numDoc = rigaEsistente.num_doc || '';
+            // Se è prima assunzione, usa sempre i campi UI (permettono correzioni)
+            const isPA2 = primaAssunzione.toUpperCase()==='SÌ' || primaAssunzione.toUpperCase()==='SI';
+            if (isPA2) {
+              residenza = document.getElementById(`agib_residenza_${idx}`)?.value?.trim() || rigaEsistente.residenza || '';
+              cf        = document.getElementById(`agib_cf_${idx}`)?.value?.trim()        || rigaEsistente.codice_fiscale || '';
+              tipoDoc   = document.getElementById(`agib_doc_tipo_${idx}`)?.value          || rigaEsistente.tipo_doc || '';
+              numDoc    = document.getElementById(`agib_doc_num_${idx}`)?.value?.trim()   || rigaEsistente.num_doc || '';
+            } else {
+              residenza = rigaEsistente.residenza || '';
+              cf        = rigaEsistente.codice_fiscale || '';
+              tipoDoc   = rigaEsistente.tipo_doc || '';
+              numDoc    = rigaEsistente.num_doc || '';
+            }
           } else {
             // Componente nuovo aggiunto in modifica
             primaAssunzione = isGiàAssunto(cognomeNome) ? 'NO' : 'SI';
             if (primaAssunzione === 'SI') {
-              cf = c.codice_fiscale||'';
-              // Usa il valore editabile dal campo UI se presente
-              residenza = document.getElementById(`agib_residenza_${idx}`)?.value?.trim()
-                          || (c.citta_residenza||'')+(c.indirizzo?', '+c.indirizzo:'');
-              tipoDoc = c.doc_tipo||'';
-              numDoc = c.doc_num||'';
+              residenza = document.getElementById(`agib_residenza_${idx}`)?.value?.trim() || (c.citta_residenza||'')+(c.indirizzo?', '+c.indirizzo:'');
+              cf        = document.getElementById(`agib_cf_${idx}`)?.value?.trim()        || c.codice_fiscale||'';
+              tipoDoc   = document.getElementById(`agib_doc_tipo_${idx}`)?.value          || c.doc_tipo||'';
+              numDoc    = document.getElementById(`agib_doc_num_${idx}`)?.value?.trim()   || c.doc_num||'';
             }
           }
         } else {
           primaAssunzione = isGiàAssunto(cognomeNome) ? 'NO' : 'SI';
           if (primaAssunzione === 'SI') {
-            cf = c.codice_fiscale||'';
-            // Usa il valore editabile dal campo UI (pre-popolato dalla rubrica, modificabile dall'utente)
-            residenza = document.getElementById(`agib_residenza_${idx}`)?.value?.trim()
-                        || (c.citta_residenza||'')+(c.indirizzo?', '+c.indirizzo:'');
-            tipoDoc = c.doc_tipo||'';
-            numDoc = c.doc_num||'';
+            // Usa sempre i campi UI (pre-popolati dalla rubrica, ma modificabili dall'utente)
+            residenza = document.getElementById(`agib_residenza_${idx}`)?.value?.trim() || (c.citta_residenza||'')+(c.indirizzo?', '+c.indirizzo:'');
+            cf        = document.getElementById(`agib_cf_${idx}`)?.value?.trim()        || c.codice_fiscale||'';
+            tipoDoc   = document.getElementById(`agib_doc_tipo_${idx}`)?.value          || c.doc_tipo||'';
+            numDoc    = document.getElementById(`agib_doc_num_${idx}`)?.value?.trim()   || c.doc_num||'';
           }
         }
       } else {
@@ -10368,13 +10600,52 @@ async function loadRiepilogoAgib() {
   }
 }
 
+// set dei nominativi selezionati (vuoto = tutti)
+let _ragibNomiSelezionati = new Set();
+
+function toggleRagibNomeDropdown(e) {
+  e.stopPropagation();
+  const dd = document.getElementById('ragib-nome-dropdown');
+  dd.style.display = dd.style.display === 'none' ? 'block' : 'none';
+}
+
+function ragibNomeSelezioneAll(all) {
+  const checks = document.querySelectorAll('#ragib-nome-list input[type=checkbox]');
+  checks.forEach(cb => { cb.checked = all; });
+  _ragibNomiSelezionati = all ? new Set() : new Set(['__nessuno__']);
+  aggiornaRagibNomeBtn();
+  renderRiepilogoAgib();
+}
+
+function aggiornaRagibNomeBtn() {
+  const checks = [...document.querySelectorAll('#ragib-nome-list input[type=checkbox]')];
+  const sel = checks.filter(c => c.checked);
+  const btn = document.getElementById('ragib-nome-btn');
+  const span = btn.querySelector('span');
+  if (sel.length === 0 || sel.length === checks.length) {
+    btn.textContent = 'Tutti';
+  } else if (sel.length === 1) {
+    btn.textContent = sel[0].value;
+  } else {
+    btn.textContent = `${sel.length} selezionati`;
+  }
+  btn.appendChild(span);
+}
+
 function buildRiepilogoFiltri() {
   const { agg, mesiAttivi } = aggregaRiepilogo(_ragibData);
   const nomi = Object.keys(agg).sort();
-  const selNome = document.getElementById('ragib-filtro-nome');
-  const prevNome = selNome.value;
-  selNome.innerHTML = '<option value="">Tutti</option>' +
-    nomi.map(n => `<option value="${n}"${n===prevNome?' selected':''}>${n}</option>`).join('');
+  const list = document.getElementById('ragib-nome-list');
+  const prevSel = new Set([..._ragibNomiSelezionati]);
+  list.innerHTML = nomi.map(n => {
+    const checked = prevSel.size === 0 || prevSel.has(n) ? 'checked' : '';
+    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;font-size:12px;color:var(--text)" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
+      <input type="checkbox" value="${n}" ${checked} onchange="onRagibNomeChange()" style="accent-color:var(--accent)">
+      ${n}
+    </label>`;
+  }).join('');
+  aggiornaRagibNomeBtn();
+
   const mesiopts = mesiAttivi.map(m => `<option value="${m}">${MESI_LABEL[m]}</option>`).join('');
   const selDa = document.getElementById('ragib-filtro-mese-da');
   const selAl = document.getElementById('ragib-filtro-mese-al');
@@ -10385,26 +10656,35 @@ function buildRiepilogoFiltri() {
   if (prevAl) selAl.value = prevAl;
 }
 
+function onRagibNomeChange() {
+  const checks = [...document.querySelectorAll('#ragib-nome-list input[type=checkbox]')];
+  const sel = checks.filter(c => c.checked).map(c => c.value);
+  _ragibNomiSelezionati = sel.length === checks.length ? new Set() : new Set(sel);
+  aggiornaRagibNomeBtn();
+  renderRiepilogoAgib();
+}
+
 function renderRiepilogoAgib() {
   if (!_ragibData) return;
-  const filtroNome = document.getElementById('ragib-filtro-nome').value;
-  const filtroDa   = parseInt(document.getElementById('ragib-filtro-mese-da').value) || null;
-  const filtroAl   = parseInt(document.getElementById('ragib-filtro-mese-al').value) || null;
+  const filtroDa = parseInt(document.getElementById('ragib-filtro-mese-da').value) || null;
+  const filtroAl = parseInt(document.getElementById('ragib-filtro-mese-al').value) || null;
   const { agg, mesiAttivi } = aggregaRiepilogo(_ragibData);
   const mesi = mesiAttivi.filter(m => (!filtroDa || m >= filtroDa) && (!filtroAl || m <= filtroAl));
   let nomi = Object.keys(agg).sort();
-  if (filtroNome) nomi = nomi.filter(n => n === filtroNome);
+  if (_ragibNomiSelezionati.size > 0) nomi = nomi.filter(n => _ragibNomiSelezionati.has(n));
   const totGiornate = nomi.reduce((s,n) => s + mesi.reduce((sm,m) => sm + (agg[n][m]||0), 0), 0);
   document.getElementById('ragib-stat-nominativi').textContent = nomi.length;
   document.getElementById('ragib-stat-giornate').textContent = totGiornate;
 
-  const thS = `style="background:var(--accent);color:#fff;padding:7px 10px;text-align:center;font-size:11px;font-weight:600;white-space:nowrap;position:sticky;top:0;z-index:2"`;
-  const thNS = `style="background:var(--accent);color:#fff;padding:7px 12px;text-align:left;font-size:11px;font-weight:600;white-space:nowrap;position:sticky;top:0;left:0;z-index:3"`;
+  const TH_BG = '#8a6d3b';
+  const TH_BG_DARK = '#6b5230';
+  const thS = `style="background:${TH_BG};color:#fff;padding:7px 10px;text-align:center;font-size:11px;font-weight:600;white-space:nowrap;position:sticky;top:0;z-index:2"`;
+  const thNS = `style="background:${TH_BG};color:#fff;padding:7px 12px;text-align:left;font-size:11px;font-weight:600;white-space:nowrap;position:sticky;top:0;left:0;z-index:3"`;
   let html = `<table id="ragib-table" style="border-collapse:collapse;width:100%;font-size:12px;min-width:600px">
   <thead><tr>
     <th ${thNS}>Nominativo</th>
     ${mesi.map(m=>`<th ${thS}>${MESI_LABEL[m]}</th>`).join('')}
-    <th ${thS} style="background:#6b5230;min-width:60px">Totale</th>
+    <th style="background:${TH_BG_DARK};color:#fff;padding:7px 10px;text-align:center;font-size:11px;font-weight:600;white-space:nowrap;min-width:60px;position:sticky;top:0;z-index:2">Totale</th>
   </tr></thead><tbody>`;
 
   const totMese = {};
@@ -10443,22 +10723,24 @@ function renderRiepilogoAgib() {
 function stampaRiepilogoAgib() {
   const tableEl = document.getElementById('ragib-table');
   if (!tableEl) return;
-  const filtroNome = document.getElementById('ragib-filtro-nome').value;
   const selDa = document.getElementById('ragib-filtro-mese-da');
   const selAl = document.getElementById('ragib-filtro-mese-al');
   const filtroDaTxt = selDa.options[selDa.selectedIndex]?.text || '';
   const filtroAlTxt = selAl.options[selAl.selectedIndex]?.text || '';
   let filtriDesc = [];
-  if (filtroNome) filtriDesc.push('Nominativo: ' + filtroNome);
+  if (_ragibNomiSelezionati.size > 0) {
+    const nomiArr = [..._ragibNomiSelezionati];
+    filtriDesc.push(nomiArr.length === 1 ? nomiArr[0] : `${nomiArr.length} nominativi: ${nomiArr.join(', ')}`);
+  }
   if (filtroDaTxt && filtroDaTxt !== 'Tutti') filtriDesc.push('Da: ' + filtroDaTxt);
   if (filtroAlTxt && filtroAlTxt !== 'Tutti') filtriDesc.push('A: ' + filtroAlTxt);
   const dataStampa = new Date().toLocaleDateString('it-IT',{day:'2-digit',month:'long',year:'numeric'});
 
-  // pulizia sticky per stampa
+  // pulizia sticky per stampa — rimuove solo position/z-index/left, conserva background e color inline
   const cleanTable = tableEl.outerHTML
-    .replace(/position:sticky[^;]*;/g,'')
-    .replace(/z-index:\d+[^;]*;/g,'')
-    .replace(/left:0[^;]*;/g,'');
+    .replace(/position:sticky;?/g,'')
+    .replace(/z-index:\d+;?/g,'')
+    .replace(/left:0;?/g,'');
 
   const win = window.open('','_blank');
   win.document.write(`<!DOCTYPE html><html><head>
@@ -10474,22 +10756,22 @@ function stampaRiepilogoAgib() {
     .pf{font-size:10px;color:#6b6860;margin-top:5px;font-style:italic}
     .pd{font-size:10px;color:#a09d96;text-align:right}
     table{border-collapse:collapse;width:100%;font-size:11px}
-    th{background:#8a6d3b;color:#fff;padding:6px 8px;text-align:center;font-size:10px;font-weight:600;white-space:nowrap}
+    th{background:#8a6d3b !important;color:#fff !important;padding:6px 8px;text-align:center;font-size:10px;font-weight:600;white-space:nowrap;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     th:first-child{text-align:left}
-    th:last-child{background:#6b5230}
+    th:last-child{background:#6b5230 !important}
     td{padding:5px 8px;text-align:center;border-bottom:1px solid #e8e6e0}
     td:first-child{text-align:left;font-weight:500;white-space:nowrap}
     td:last-child{font-weight:700;color:#8a6d3b}
-    tr:nth-child(even){background:#f9f8f5}
-    tr:last-child td{background:#f5f0e8;font-weight:700;color:#8a6d3b;border-top:2px solid #8a6d3b}
-    tr:last-child td:last-child{background:#ede8dc;font-size:12px}
+    tr:nth-child(even) td{background:#f9f8f5}
+    tr:last-child td{background:#f5f0e8 !important;font-weight:700;color:#8a6d3b !important;border-top:2px solid #8a6d3b;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    tr:last-child td:last-child{background:#ede8dc !important;font-size:12px}
     @media print{body{padding:8px}@page{size:A4 landscape;margin:.8cm}}
   </style></head><body>
   <div class="ph">
     <div>
       <div class="pt">ResExtensa — Riepilogo Giornate Agibilità 2026</div>
       <div class="ps">Giornate di assunzione per nominativo e per mese</div>
-      ${filtriDesc.length ? `<div class="pf">Filtri: ${filtriDesc.join(' · ')}</div>` : ''}
+      ${filtriDesc.length ? `<div class="pf">${filtriDesc.join(' · ')}</div>` : '<div class="pf">Tutti i nominativi · Stagione completa</div>'}
     </div>
     <div class="pd">Stampato il ${dataStampa}</div>
   </div>
