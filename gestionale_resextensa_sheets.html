@@ -1489,12 +1489,18 @@ if (typeof SUPABASE_URL === 'undefined') {
       </button>
       <div id="ragib-nome-dropdown"
         style="display:none;position:absolute;top:100%;left:0;z-index:100;background:var(--surface);border:1px solid var(--border);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.12);min-width:260px;max-height:280px;overflow-y:auto;padding:6px 0;margin-top:3px">
-        <div style="padding:6px 10px;border-bottom:1px solid var(--border);display:flex;gap:8px">
-          <button onclick="ragibNomeSelezioneAll(true)"  style="font-size:10px;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--surface);cursor:pointer;color:var(--text3)">Tutti</button>
-          <button onclick="ragibNomeSelezioneAll(false)" style="font-size:10px;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--surface);cursor:pointer;color:var(--text3)">Nessuno</button>
+        <div style="padding:8px 10px 6px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface);z-index:1">
+          <input type="text" id="ragib-nome-search" class="edit-input" placeholder="Cerca nome… (più nomi separati da virgola)"
+            oninput="renderRagibNomeList()" autocomplete="off" style="font-size:12px;width:100%;margin-bottom:6px">
+          <div style="display:flex;gap:6px;align-items:center">
+            <button onclick="ragibSelezionaVisibili()" style="font-size:10px;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--surface);cursor:pointer;color:var(--text3)">Flagga visibili</button>
+            <button onclick="ragibNomeAzzera()" style="font-size:10px;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--surface);cursor:pointer;color:var(--text3)">Azzera (Tutti)</button>
+            <span id="ragib-nome-count" style="margin-left:auto;font-size:10px;color:var(--text3);font-family:'DM Mono',monospace">0/10</span>
+          </div>
         </div>
         <div id="ragib-nome-list" style="padding:4px 0"></div>
       </div>
+      <div id="ragib-nome-chips" style="display:flex;flex-wrap:wrap;gap:4px;max-width:420px"></div>
     </div>
 
     <!-- Mese da -->
@@ -10603,48 +10609,96 @@ async function loadRiepilogoAgib() {
 // set dei nominativi selezionati (vuoto = tutti)
 let _ragibNomiSelezionati = new Set();
 
+const RAGIB_MAX_NOMI = 10;
+let _ragibNomiTutti = [];   // elenco completo nominativi (ordinato)
+
+function ragibEsc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
 function toggleRagibNomeDropdown(e) {
   e.stopPropagation();
   const dd = document.getElementById('ragib-nome-dropdown');
-  dd.style.display = dd.style.display === 'none' ? 'block' : 'none';
+  const apri = dd.style.display === 'none';
+  dd.style.display = apri ? 'block' : 'none';
+  if (apri) setTimeout(() => document.getElementById('ragib-nome-search')?.focus(), 30);
 }
 
-function ragibNomeSelezioneAll(all) {
-  const checks = document.querySelectorAll('#ragib-nome-list input[type=checkbox]');
-  checks.forEach(cb => { cb.checked = all; });
-  _ragibNomiSelezionati = all ? new Set() : new Set(['__nessuno__']);
+// Nomi visibili in base al testo cercato (più termini separati da virgola = OR)
+function ragibNomiVisibili() {
+  const q = (document.getElementById('ragib-nome-search')?.value || '').toLowerCase();
+  const termini = q.split(',').map(t => t.trim()).filter(Boolean);
+  if (!termini.length) return _ragibNomiTutti;
+  return _ragibNomiTutti.filter(n => {
+    const nl = n.toLowerCase();
+    return termini.some(t => nl.includes(t));
+  });
+}
+
+function renderRagibNomeList() {
+  const list = document.getElementById('ragib-nome-list');
+  if (!list) return;
+  const visibili = ragibNomiVisibili();
+  list.innerHTML = visibili.length ? visibili.map(n => {
+    const checked = _ragibNomiSelezionati.has(n) ? 'checked' : '';
+    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;font-size:12px;color:var(--text)" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
+      <input type="checkbox" value="${ragibEsc(n)}" ${checked} onchange="onRagibNomeChange(this)" style="accent-color:var(--accent)">
+      ${ragibEsc(n)}
+    </label>`;
+  }).join('') : '<div style="padding:10px 12px;font-size:12px;color:var(--text3)">Nessun nominativo trovato</div>';
   aggiornaRagibNomeBtn();
+}
+
+function ragibSelezionaVisibili() {
+  const visibili = ragibNomiVisibili();
+  let saltati = 0;
+  for (const n of visibili) {
+    if (_ragibNomiSelezionati.has(n)) continue;
+    if (_ragibNomiSelezionati.size >= RAGIB_MAX_NOMI) { saltati++; continue; }
+    _ragibNomiSelezionati.add(n);
+  }
+  if (saltati) showToast(`Massimo ${RAGIB_MAX_NOMI} nominativi: ${saltati} non aggiunti`, 'error');
+  renderRagibNomeList();
+  renderRiepilogoAgib();
+}
+
+function ragibNomeAzzera() {
+  _ragibNomiSelezionati = new Set();
+  const s = document.getElementById('ragib-nome-search');
+  if (s) s.value = '';
+  renderRagibNomeList();
+  renderRiepilogoAgib();
+}
+
+function ragibRimuoviNome(n) {
+  _ragibNomiSelezionati.delete(n);
+  renderRagibNomeList();
   renderRiepilogoAgib();
 }
 
 function aggiornaRagibNomeBtn() {
-  const checks = [...document.querySelectorAll('#ragib-nome-list input[type=checkbox]')];
-  const sel = checks.filter(c => c.checked);
   const btn = document.getElementById('ragib-nome-btn');
   const span = btn.querySelector('span');
-  if (sel.length === 0 || sel.length === checks.length) {
-    btn.textContent = 'Tutti';
-  } else if (sel.length === 1) {
-    btn.textContent = sel[0].value;
-  } else {
-    btn.textContent = `${sel.length} selezionati`;
-  }
+  const n = _ragibNomiSelezionati.size;
+  btn.textContent = n === 0 ? 'Tutti' : (n === 1 ? [..._ragibNomiSelezionati][0] : `${n} selezionati`);
   btn.appendChild(span);
+  const cnt = document.getElementById('ragib-nome-count');
+  if (cnt) cnt.textContent = `${n}/${RAGIB_MAX_NOMI}`;
+  const chips = document.getElementById('ragib-nome-chips');
+  if (chips) {
+    chips.innerHTML = [..._ragibNomiSelezionati].map(nm =>
+      `<span style="display:inline-flex;align-items:center;gap:4px;font-size:10px;padding:2px 6px;border-radius:10px;background:var(--surface2);border:1px solid var(--border);color:var(--text)">${ragibEsc(nm)}
+        <button data-nome="${ragibEsc(nm)}" onclick="ragibRimuoviNome(this.dataset.nome)" style="background:none;border:none;cursor:pointer;color:var(--text3);font-size:11px;line-height:1;padding:0" title="Rimuovi">✕</button></span>`
+    ).join('');
+  }
 }
 
 function buildRiepilogoFiltri() {
   const { agg, mesiAttivi } = aggregaRiepilogo(_ragibData);
-  const nomi = Object.keys(agg).sort();
-  const list = document.getElementById('ragib-nome-list');
-  const prevSel = new Set([..._ragibNomiSelezionati]);
-  list.innerHTML = nomi.map(n => {
-    const checked = prevSel.size === 0 || prevSel.has(n) ? 'checked' : '';
-    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;font-size:12px;color:var(--text)" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
-      <input type="checkbox" value="${n}" ${checked} onchange="onRagibNomeChange()" style="accent-color:var(--accent)">
-      ${n}
-    </label>`;
-  }).join('');
-  aggiornaRagibNomeBtn();
+  _ragibNomiTutti = Object.keys(agg).sort();
+  // scarta eventuali selezioni non più presenti nei dati
+  _ragibNomiSelezionati = new Set([..._ragibNomiSelezionati].filter(n => agg[n]));
+  renderRagibNomeList();
 
   const mesiopts = mesiAttivi.map(m => `<option value="${m}">${MESI_LABEL[m]}</option>`).join('');
   const selDa = document.getElementById('ragib-filtro-mese-da');
@@ -10656,10 +10710,18 @@ function buildRiepilogoFiltri() {
   if (prevAl) selAl.value = prevAl;
 }
 
-function onRagibNomeChange() {
-  const checks = [...document.querySelectorAll('#ragib-nome-list input[type=checkbox]')];
-  const sel = checks.filter(c => c.checked).map(c => c.value);
-  _ragibNomiSelezionati = sel.length === checks.length ? new Set() : new Set(sel);
+function onRagibNomeChange(cb) {
+  const nome = cb.value;
+  if (cb.checked) {
+    if (_ragibNomiSelezionati.size >= RAGIB_MAX_NOMI) {
+      cb.checked = false;
+      showToast(`Puoi selezionare al massimo ${RAGIB_MAX_NOMI} nominativi`, 'error');
+      return;
+    }
+    _ragibNomiSelezionati.add(nome);
+  } else {
+    _ragibNomiSelezionati.delete(nome);
+  }
   aggiornaRagibNomeBtn();
   renderRiepilogoAgib();
 }
