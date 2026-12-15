@@ -1553,6 +1553,10 @@ if (typeof SUPABASE_URL === 'undefined') {
 <div id="panel-c1" style="display:none;height:calc(100vh - 128px);overflow:hidden;flex-direction:column">
   <div style="padding:12px 20px;border-bottom:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
     <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600">Archivio C1</div>
+    <div style="display:flex;border:1px solid var(--border);border-radius:6px;overflow:hidden">
+      <button id="c1-ruolo-organizzatore" onclick="setRuoloC1('organizzatore')" style="padding:6px 14px;font-size:12px;border:none;cursor:pointer">Organizzatori</button>
+      <button id="c1-ruolo-esecutore" onclick="setRuoloC1('esecutore')" style="padding:6px 14px;font-size:12px;border:none;border-left:1px solid var(--border);cursor:pointer">Esecutori</button>
+    </div>
     <input type="text" id="c1-search" class="edit-input" placeholder="Cerca locale, comune, opera, compagnia…" oninput="renderArchivioC1()" style="font-size:12px;min-width:280px">
     <div style="flex:1"></div>
     <div style="display:flex;gap:20px">
@@ -1574,6 +1578,7 @@ if (typeof SUPABASE_URL === 'undefined') {
     <div id="c1DettaglioBody" style="max-height:65vh;overflow:auto"></div>
     <div class="modal-actions">
       <input type="file" id="c1-pdf-input" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="caricaPdfC1(this)">
+      <button class="btn-secondary" id="c1-btn-sposta" onclick="spostaRuoloC1()">Sposta</button>
       <button class="btn-secondary" id="c1-btn-allega" onclick="document.getElementById('c1-pdf-input').click()">📎 Allega PDF</button>
       <button class="btn-primary" id="c1-btn-scarica" onclick="scaricaPdfC1(_c1Corrente)" style="display:none">⬇ Scarica PDF</button>
       <button class="btn-secondary" style="color:var(--cessato)" onclick="eliminaC1()">Elimina</button>
@@ -10851,10 +10856,29 @@ async function loadArchivioC1() {
   }
 }
 
+let _c1Ruolo = 'organizzatore';   // sezione attiva: 'organizzatore' | 'esecutore'
+
+function setRuoloC1(r) {
+  _c1Ruolo = r;
+  renderArchivioC1();
+}
+
 function renderArchivioC1() {
   if (!_c1Data) return;
   const q = (document.getElementById('c1-search').value || '').toLowerCase().trim();
-  const righe = _c1Data.filter(e => !q || [e.denominazione_locale,e.comune,e.titolo_opere,e.compagnie,e.autori,e.organizzatore]
+  const isEsec = _c1Ruolo === 'esecutore';
+  // pulsanti sezione con conteggio
+  ['organizzatore','esecutore'].forEach(r => {
+    const b = document.getElementById('c1-ruolo-' + r);
+    const n = _c1Data.filter(e => (e.ruolo||'organizzatore') === r).length;
+    b.textContent = (r === 'organizzatore' ? 'Organizzatori' : 'Esecutori') + ' (' + n + ')';
+    const att = r === _c1Ruolo;
+    b.style.background = att ? 'var(--accent)' : 'var(--surface)';
+    b.style.color = att ? '#fff' : 'var(--text)';
+    b.style.fontWeight = att ? '600' : '400';
+  });
+  const righe = _c1Data.filter(e => (e.ruolo||'organizzatore') === _c1Ruolo)
+    .filter(e => !q || [e.denominazione_locale,e.comune,e.titolo_opere,e.compagnie,e.autori,e.organizzatore]
     .some(v => (v||'').toLowerCase().includes(q)));
   document.getElementById('c1-stat-eventi').textContent = righe.length;
   document.getElementById('c1-stat-titoli').textContent = righe.reduce((s,e) => s + (e.tot_titoli||0), 0);
@@ -10865,11 +10889,12 @@ function renderArchivioC1() {
   const c = document.getElementById('c1-table-container');
   c.style.display = 'block';
   c.innerHTML = righe.length ? `<table style="border-collapse:collapse;width:100%">
-    <thead><tr><th style="${th}">Data</th><th style="${th}">Locale</th><th style="${th}">Comune</th><th style="${th}">Opere / Compagnie</th><th style="${th};text-align:right">Titoli</th><th style="${th};text-align:right">Incasso lordo</th><th style="${th};text-align:center">PDF</th></tr></thead>
+    <thead><tr><th style="${th}">Data</th><th style="${th}">Locale</th><th style="${th}">Comune</th>${isEsec ? `<th style="${th}">Organizzatore</th>` : ''}<th style="${th}">Opere / Compagnie</th><th style="${th};text-align:right">Titoli</th><th style="${th};text-align:right">Incasso lordo</th><th style="${th};text-align:center">PDF</th></tr></thead>
     <tbody>${righe.map((e,i) => `<tr onclick="apriDettaglioC1('${e.id}')" style="cursor:pointer;background:${i%2?'#fff':'#f9f8f5'}" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background='${i%2?'#fff':'#f9f8f5'}'">
       <td style="${td};white-space:nowrap">${c1Data_(e.data_evento)}${e.ora_evento ? ' · '+e.ora_evento.slice(0,5) : ''}</td>
       <td style="${td};font-weight:500">${ragibEsc(e.denominazione_locale||'')}</td>
       <td style="${td}">${ragibEsc(e.comune||'')}${e.provincia ? ' ('+ragibEsc(e.provincia)+')' : ''}</td>
+      ${isEsec ? `<td style="${td}">${ragibEsc(e.organizzatore||'')}</td>` : ''}
       <td style="${td}">${ragibEsc(e.titolo_opere||'')}<div style="font-size:11px;color:var(--text3)">${ragibEsc(e.compagnie||'')}</div></td>
       <td style="${td};text-align:right">${e.tot_titoli ?? ''}</td>
       <td style="${td};text-align:right;font-weight:600;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td>
@@ -10877,7 +10902,20 @@ function renderArchivioC1() {
         ? `<button onclick="event.stopPropagation();scaricaPdfC1('${e.id}')" title="Scarica PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">⬇ PDF</button>`
         : '<span style="color:var(--text3);font-size:11px">—</span>'}</td>
     </tr>`).join('')}</tbody></table>`
-    : '<div style="padding:40px;text-align:center;color:var(--text3)">Nessun C1 in archivio</div>';
+    : `<div style="padding:40px;text-align:center;color:var(--text3)">Nessun C1 in ${isEsec ? 'Esecutori' : 'Organizzatori'}</div>`;
+}
+
+async function spostaRuoloC1() {
+  const e = (_c1Data||[]).find(x => x.id === _c1Corrente);
+  if (!e) return;
+  const nuovo = (e.ruolo||'organizzatore') === 'esecutore' ? 'organizzatore' : 'esecutore';
+  const r = await sbFetch('/rest/v1/c1_eventi?id=eq.' + encodeURIComponent(e.id), {
+    method: 'PATCH', prefer: 'return=minimal', body: JSON.stringify({ ruolo: nuovo })
+  });
+  if (!r.ok) { showToast('Errore spostamento', 'error'); return; }
+  document.getElementById('c1DettaglioModal').classList.remove('open');
+  await loadArchivioC1();
+  showToast('Spostato in ' + (nuovo === 'esecutore' ? 'Esecutori' : 'Organizzatori'));
 }
 
 function apriDettaglioC1(id) {
@@ -10906,6 +10944,7 @@ function apriDettaglioC1(id) {
         <tr><td colspan="4" style="${td};font-weight:700;text-align:right">Totale</td><td style="${td};text-align:right;font-weight:700;color:var(--accent)">${e.tot_titoli ?? ''}</td><td style="${td};text-align:right;font-weight:700;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td></tr>
       </tbody></table>
     ${e.campi_da_verificare ? `<div style="margin-top:12px;padding:8px 10px;border-radius:6px;background:var(--surface2);font-size:11px;color:var(--text3)">⚠ Da verificare sull'originale: ${ragibEsc(e.campi_da_verificare)}</div>` : ''}`;
+  document.getElementById('c1-btn-sposta').textContent = (e.ruolo||'organizzatore') === 'esecutore' ? '↔ Sposta in Organizzatori' : '↔ Sposta in Esecutori';
   const haFile = !!e.file_path;
   document.getElementById('c1-btn-scarica').style.display = haFile ? '' : 'none';
   document.getElementById('c1-btn-allega').textContent = haFile ? '📎 Sostituisci file' : '📎 Allega PDF';
