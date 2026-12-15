@@ -1573,6 +1573,9 @@ if (typeof SUPABASE_URL === 'undefined') {
     <div class="modal-title" id="c1DettaglioTitle">Dettaglio C1</div>
     <div id="c1DettaglioBody" style="max-height:65vh;overflow:auto"></div>
     <div class="modal-actions">
+      <input type="file" id="c1-pdf-input" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="caricaPdfC1(this)">
+      <button class="btn-secondary" id="c1-btn-allega" onclick="document.getElementById('c1-pdf-input').click()">📎 Allega PDF</button>
+      <button class="btn-primary" id="c1-btn-scarica" onclick="scaricaPdfC1(_c1Corrente)" style="display:none">⬇ Scarica PDF</button>
       <button class="btn-secondary" style="color:var(--cessato)" onclick="eliminaC1()">Elimina</button>
       <button class="btn-secondary" onclick="document.getElementById('c1DettaglioModal').classList.remove('open')">Chiudi</button>
     </div>
@@ -10862,7 +10865,7 @@ function renderArchivioC1() {
   const c = document.getElementById('c1-table-container');
   c.style.display = 'block';
   c.innerHTML = righe.length ? `<table style="border-collapse:collapse;width:100%">
-    <thead><tr><th style="${th}">Data</th><th style="${th}">Locale</th><th style="${th}">Comune</th><th style="${th}">Opere / Compagnie</th><th style="${th};text-align:right">Titoli</th><th style="${th};text-align:right">Incasso lordo</th></tr></thead>
+    <thead><tr><th style="${th}">Data</th><th style="${th}">Locale</th><th style="${th}">Comune</th><th style="${th}">Opere / Compagnie</th><th style="${th};text-align:right">Titoli</th><th style="${th};text-align:right">Incasso lordo</th><th style="${th};text-align:center">PDF</th></tr></thead>
     <tbody>${righe.map((e,i) => `<tr onclick="apriDettaglioC1('${e.id}')" style="cursor:pointer;background:${i%2?'#fff':'#f9f8f5'}" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background='${i%2?'#fff':'#f9f8f5'}'">
       <td style="${td};white-space:nowrap">${c1Data_(e.data_evento)}${e.ora_evento ? ' · '+e.ora_evento.slice(0,5) : ''}</td>
       <td style="${td};font-weight:500">${ragibEsc(e.denominazione_locale||'')}</td>
@@ -10870,6 +10873,9 @@ function renderArchivioC1() {
       <td style="${td}">${ragibEsc(e.titolo_opere||'')}<div style="font-size:11px;color:var(--text3)">${ragibEsc(e.compagnie||'')}</div></td>
       <td style="${td};text-align:right">${e.tot_titoli ?? ''}</td>
       <td style="${td};text-align:right;font-weight:600;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td>
+      <td style="${td};text-align:center">${e.file_path
+        ? `<button onclick="event.stopPropagation();scaricaPdfC1('${e.id}')" title="Scarica PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">⬇ PDF</button>`
+        : '<span style="color:var(--text3);font-size:11px">—</span>'}</td>
     </tr>`).join('')}</tbody></table>`
     : '<div style="padding:40px;text-align:center;color:var(--text3)">Nessun C1 in archivio</div>';
 }
@@ -10900,11 +10906,61 @@ function apriDettaglioC1(id) {
         <tr><td colspan="4" style="${td};font-weight:700;text-align:right">Totale</td><td style="${td};text-align:right;font-weight:700;color:var(--accent)">${e.tot_titoli ?? ''}</td><td style="${td};text-align:right;font-weight:700;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td></tr>
       </tbody></table>
     ${e.campi_da_verificare ? `<div style="margin-top:12px;padding:8px 10px;border-radius:6px;background:var(--surface2);font-size:11px;color:var(--text3)">⚠ Da verificare sull'originale: ${ragibEsc(e.campi_da_verificare)}</div>` : ''}`;
+  const haFile = !!e.file_path;
+  document.getElementById('c1-btn-scarica').style.display = haFile ? '' : 'none';
+  document.getElementById('c1-btn-allega').textContent = haFile ? '📎 Sostituisci file' : '📎 Allega PDF';
   document.getElementById('c1DettaglioModal').classList.add('open');
+}
+
+async function caricaPdfC1(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file || !_c1Corrente) return;
+  if (file.size > 15*1024*1024) { showToast('File troppo grande (max 15 MB)', 'error'); return; }
+  const ext = (file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g,'') || 'pdf';
+  const path = `${_c1Corrente}.${ext}`;
+  try {
+    const up = await sbFetch(`/storage/v1/object/c1-pdf/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/pdf', 'x-upsert': 'true' },
+      body: file
+    });
+    if (!up.ok) throw new Error(await up.text());
+    const upd = await sbFetch('/rest/v1/c1_eventi?id=eq.' + encodeURIComponent(_c1Corrente), {
+      method: 'PATCH', prefer: 'return=minimal',
+      body: JSON.stringify({ file_path: path, file_nome: file.name })
+    });
+    if (!upd.ok) throw new Error(await upd.text());
+    showToast('File allegato');
+    await loadArchivioC1();
+    apriDettaglioC1(_c1Corrente);
+  } catch(err) {
+    showToast('Errore caricamento: ' + err.message, 'error');
+  }
+}
+
+async function scaricaPdfC1(id) {
+  const e = (_c1Data||[]).find(x => x.id === id);
+  if (!e || !e.file_path) { showToast('Nessun file allegato', 'error'); return; }
+  try {
+    const r = await sbFetch(`/storage/v1/object/c1-pdf/${e.file_path}`);
+    if (!r.ok) throw new Error(await r.text());
+    const url = URL.createObjectURL(await r.blob());
+    const ext = e.file_path.split('.').pop();
+    const nome = e.file_nome || `C1_${(e.denominazione_locale||'').replace(/[^A-Za-z0-9]+/g,'_')}_${e.data_evento}.${ext}`;
+    const a = document.createElement('a');
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch(err) {
+    showToast('Errore download: ' + err.message, 'error');
+  }
 }
 
 async function eliminaC1() {
   if (!_c1Corrente || !confirm('Eliminare questo C1 dall\'archivio?')) return;
+  const ev = (_c1Data||[]).find(x => x.id === _c1Corrente);
+  if (ev?.file_path) await sbFetch(`/storage/v1/object/c1-pdf/${ev.file_path}`, { method: 'DELETE' }).catch(()=>{});
   const r = await sbFetch('/rest/v1/c1_eventi?id=eq.' + encodeURIComponent(_c1Corrente), { method:'DELETE' });
   if (!r.ok) { showToast('Errore eliminazione', 'error'); return; }
   document.getElementById('c1DettaglioModal').classList.remove('open');
