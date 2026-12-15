@@ -485,6 +485,9 @@ if (typeof SUPABASE_URL === 'undefined') {
     <button class="tab-btn" id="tab-riepilogo-agib" onclick="switchTab('riepilogo-agib')">
       📊 Riepilogo
     </button>
+    <button class="tab-btn" id="tab-c1" onclick="switchTab('c1')">
+      🎟 Archivio C1
+    </button>
     <button class="tab-btn" id="tab-fornitori" onclick="switchTab('fornitori')">
       🛒 Fornitori
     </button>
@@ -1543,6 +1546,36 @@ if (typeof SUPABASE_URL === 'undefined') {
   <div style="flex:1;overflow:auto;padding:16px 20px" id="ragib-table-wrap">
     <div id="ragib-loading" style="text-align:center;padding:40px;color:var(--text3)">Caricamento…</div>
     <div id="ragib-table-container" style="display:none"></div>
+  </div>
+</div>
+
+<!-- TAB ARCHIVIO C1 -->
+<div id="panel-c1" style="display:none;height:calc(100vh - 128px);overflow:hidden;flex-direction:column">
+  <div style="padding:12px 20px;border-bottom:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600">Archivio C1</div>
+    <input type="text" id="c1-search" class="edit-input" placeholder="Cerca locale, comune, opera, compagnia…" oninput="renderArchivioC1()" style="font-size:12px;min-width:280px">
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:20px">
+      <div style="text-align:center"><div id="c1-stat-eventi" style="font-family:'DM Mono',monospace;font-size:20px;color:var(--accent);font-weight:500">—</div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:0.1em">Eventi</div></div>
+      <div style="text-align:center"><div id="c1-stat-titoli" style="font-family:'DM Mono',monospace;font-size:20px;color:var(--accent);font-weight:500">—</div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:0.1em">Titoli</div></div>
+      <div style="text-align:center"><div id="c1-stat-incasso" style="font-family:'DM Mono',monospace;font-size:20px;color:var(--accent);font-weight:500">—</div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:0.1em">Incasso lordo</div></div>
+    </div>
+  </div>
+  <div style="flex:1;overflow:auto;padding:16px 20px" id="c1-table-wrap">
+    <div id="c1-loading" style="text-align:center;padding:40px;color:var(--text3)">Caricamento…</div>
+    <div id="c1-table-container" style="display:none"></div>
+  </div>
+</div>
+
+<!-- MODAL DETTAGLIO C1 -->
+<div class="modal-overlay" id="c1DettaglioModal">
+  <div class="modal" style="width:820px;max-width:95vw">
+    <div class="modal-title" id="c1DettaglioTitle">Dettaglio C1</div>
+    <div id="c1DettaglioBody" style="max-height:65vh;overflow:auto"></div>
+    <div class="modal-actions">
+      <button class="btn-secondary" style="color:var(--cessato)" onclick="eliminaC1()">Elimina</button>
+      <button class="btn-secondary" onclick="document.getElementById('c1DettaglioModal').classList.remove('open')">Chiudi</button>
+    </div>
   </div>
 </div>
 
@@ -3841,7 +3874,7 @@ async function saveCalendarioToSheets() {
 }
 
 function switchTab(tab) {
-  ['home','rubrica','spettacoli','compagnie','contratti','teatri','agibilita','riepilogo-agib'].forEach(t => {
+  ['home','rubrica','spettacoli','compagnie','contratti','teatri','agibilita','riepilogo-agib','c1'].forEach(t => {
     const el = document.getElementById('tab-'+t);
     if (el) el.classList.toggle('active', t===tab);
   });
@@ -3857,6 +3890,7 @@ function switchTab(tab) {
   document.getElementById('panel-fornitori').style.display = tab==='fornitori' ? 'flex' : 'none';
   document.getElementById('panel-agibilita').style.display = tab==='agibilita' ? 'flex' : 'none';
   document.getElementById('panel-riepilogo-agib').style.display = tab==='riepilogo-agib' ? 'flex' : 'none';
+  document.getElementById('panel-c1').style.display = tab==='c1' ? 'flex' : 'none';
   if (tab==='spettacoli') loadCalendario().then(()=>renderSpettacoli());
   if (tab==='compagnie') loadCompagnie();
   if (tab==='contratti') loadVerificaContratti();
@@ -3867,6 +3901,7 @@ function switchTab(tab) {
   if (tab==='fornitori') loadFornitori();
   if (tab==='agibilita') loadAgibilita();
   if (tab==='riepilogo-agib') loadRiepilogoAgib();
+  if (tab==='c1') loadArchivioC1();
   if (tab==='home') renderHome();
 }
 
@@ -10792,6 +10827,90 @@ function renderRiepilogoAgib() {
   const container = document.getElementById('ragib-table-container');
   container.style.display = 'block';
   container.innerHTML = html;
+}
+
+// ─── ARCHIVIO C1 (modelli SIAE) ───────────────────────────────────────────────
+let _c1Data = null;
+let _c1Corrente = null;
+const c1Euro = n => '€ ' + (Number(n)||0).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
+const c1Data_ = s => s ? new Date(s+'T00:00:00').toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric'}) : '—';
+
+async function loadArchivioC1() {
+  document.getElementById('c1-loading').style.display = 'block';
+  document.getElementById('c1-table-container').style.display = 'none';
+  try {
+    const r = await sbFetch('/rest/v1/c1_eventi?select=*,c1_titoli(*)&order=data_evento.desc');
+    if (!r.ok) throw new Error(await r.text());
+    _c1Data = await r.json();
+    renderArchivioC1();
+  } catch(e) {
+    document.getElementById('c1-loading').textContent = 'Errore: ' + e.message;
+  }
+}
+
+function renderArchivioC1() {
+  if (!_c1Data) return;
+  const q = (document.getElementById('c1-search').value || '').toLowerCase().trim();
+  const righe = _c1Data.filter(e => !q || [e.denominazione_locale,e.comune,e.titolo_opere,e.compagnie,e.autori,e.organizzatore]
+    .some(v => (v||'').toLowerCase().includes(q)));
+  document.getElementById('c1-stat-eventi').textContent = righe.length;
+  document.getElementById('c1-stat-titoli').textContent = righe.reduce((s,e) => s + (e.tot_titoli||0), 0);
+  document.getElementById('c1-stat-incasso').textContent = c1Euro(righe.reduce((s,e) => s + Number(e.tot_incasso_lordo||0), 0));
+  const th = 'padding:7px 10px;text-align:left;font-size:11px;font-weight:600;background:#8a6d3b;color:#fff;position:sticky;top:0;white-space:nowrap';
+  const td = 'padding:7px 10px;border-bottom:1px solid #e8e6e0;font-size:12px';
+  document.getElementById('c1-loading').style.display = 'none';
+  const c = document.getElementById('c1-table-container');
+  c.style.display = 'block';
+  c.innerHTML = righe.length ? `<table style="border-collapse:collapse;width:100%">
+    <thead><tr><th style="${th}">Data</th><th style="${th}">Locale</th><th style="${th}">Comune</th><th style="${th}">Opere / Compagnie</th><th style="${th};text-align:right">Titoli</th><th style="${th};text-align:right">Incasso lordo</th></tr></thead>
+    <tbody>${righe.map((e,i) => `<tr onclick="apriDettaglioC1('${e.id}')" style="cursor:pointer;background:${i%2?'#fff':'#f9f8f5'}" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background='${i%2?'#fff':'#f9f8f5'}'">
+      <td style="${td};white-space:nowrap">${c1Data_(e.data_evento)}${e.ora_evento ? ' · '+e.ora_evento.slice(0,5) : ''}</td>
+      <td style="${td};font-weight:500">${ragibEsc(e.denominazione_locale||'')}</td>
+      <td style="${td}">${ragibEsc(e.comune||'')}${e.provincia ? ' ('+ragibEsc(e.provincia)+')' : ''}</td>
+      <td style="${td}">${ragibEsc(e.titolo_opere||'')}<div style="font-size:11px;color:var(--text3)">${ragibEsc(e.compagnie||'')}</div></td>
+      <td style="${td};text-align:right">${e.tot_titoli ?? ''}</td>
+      <td style="${td};text-align:right;font-weight:600;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td>
+    </tr>`).join('')}</tbody></table>`
+    : '<div style="padding:40px;text-align:center;color:var(--text3)">Nessun C1 in archivio</div>';
+}
+
+function apriDettaglioC1(id) {
+  const e = (_c1Data||[]).find(x => x.id === id);
+  if (!e) return;
+  _c1Corrente = id;
+  const titoli = [...(e.c1_titoli||[])].sort((a,b) => a.ordine - b.ordine);
+  document.getElementById('c1DettaglioTitle').textContent = `${e.denominazione_locale} — ${c1Data_(e.data_evento)}`;
+  const campo = (l,v) => `<div><div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3)">${l}</div><div style="font-size:12px;margin-top:2px">${ragibEsc(v||'—')}</div></div>`;
+  const td = 'padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px';
+  const th = 'padding:6px 10px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);border-bottom:2px solid var(--border)';
+  document.getElementById('c1DettaglioBody').innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
+      ${campo('Organizzatore', e.organizzatore)}${campo('CF / P.IVA', e.cf_piva_organizzatore)}
+      ${campo('Locale', e.denominazione_locale + (e.comune ? ' — '+e.comune : '') + (e.provincia ? ' ('+e.provincia+')' : ''))}${campo('Codice locale', e.codice_locale)}
+      ${campo('Tipo evento', [e.tipo_evento_codice, e.tipo_evento_desc].filter(Boolean).join(' – '))}${campo('Data / ora', c1Data_(e.data_evento) + (e.ora_evento ? ' ore '+e.ora_evento.slice(0,5) : ''))}
+      <div style="grid-column:1/-1">${campo('Opere' + (e.n_opere ? ` (${e.n_opere})` : ''), e.titolo_opere)}</div>
+      ${campo('Autori', e.autori)}${campo('Compagnie / esecutori', e.compagnie)}
+      ${campo('Nazionalità', e.nazionalita)}${campo('Incidenza intrattenimento', e.incidenza_intrattenimento != null ? e.incidenza_intrattenimento+'%' : '')}
+    </div>
+    <table style="border-collapse:collapse;width:100%">
+      <thead><tr><th style="${th}">Settore</th><th style="${th};text-align:right">Capienza</th><th style="${th}">Tipo</th><th style="${th};text-align:right">Prezzo</th><th style="${th};text-align:right">Titoli</th><th style="${th};text-align:right">Incasso lordo</th></tr></thead>
+      <tbody>${titoli.map(t => `<tr>
+        <td style="${td}">${ragibEsc(t.settore||'')}</td><td style="${td};text-align:right">${t.capienza ?? ''}</td><td style="${td}">${ragibEsc(t.tipo_titolo||'')}</td>
+        <td style="${td};text-align:right">${c1Euro(t.prezzo_unitario)}</td><td style="${td};text-align:right">${t.n_titoli ?? ''}</td><td style="${td};text-align:right">${c1Euro(t.incasso_lordo)}</td></tr>`).join('')}
+        <tr><td colspan="4" style="${td};font-weight:700;text-align:right">Totale</td><td style="${td};text-align:right;font-weight:700;color:var(--accent)">${e.tot_titoli ?? ''}</td><td style="${td};text-align:right;font-weight:700;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td></tr>
+      </tbody></table>
+    ${e.campi_da_verificare ? `<div style="margin-top:12px;padding:8px 10px;border-radius:6px;background:var(--surface2);font-size:11px;color:var(--text3)">⚠ Da verificare sull'originale: ${ragibEsc(e.campi_da_verificare)}</div>` : ''}`;
+  document.getElementById('c1DettaglioModal').classList.add('open');
+}
+
+async function eliminaC1() {
+  if (!_c1Corrente || !confirm('Eliminare questo C1 dall\'archivio?')) return;
+  const r = await sbFetch('/rest/v1/c1_eventi?id=eq.' + encodeURIComponent(_c1Corrente), { method:'DELETE' });
+  if (!r.ok) { showToast('Errore eliminazione', 'error'); return; }
+  document.getElementById('c1DettaglioModal').classList.remove('open');
+  _c1Corrente = null;
+  await loadArchivioC1();
+  showToast('C1 eliminato');
 }
 
 function apriDettaglioRagib(nome) {
