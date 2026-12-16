@@ -1586,6 +1586,18 @@ if (typeof SUPABASE_URL === 'undefined') {
   </div>
 </div>
 
+<!-- VIEWER PDF C1 -->
+<div class="modal-overlay" id="c1PdfViewerModal">
+  <div class="modal" style="width:900px;max-width:96vw">
+    <div class="modal-title" id="c1PdfViewerTitle">Documento</div>
+    <div id="c1PdfViewerBody" style="max-height:66vh;overflow:auto;background:#e9e7e1;padding:10px;border-radius:6px"></div>
+    <div class="modal-actions">
+      <button class="btn-primary" id="c1PdfViewerDown">⬇ Scarica</button>
+      <button class="btn-secondary" onclick="chiudiViewerC1()">Chiudi</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL DETTAGLIO C1 -->
 <div class="modal-overlay" id="c1DettaglioModal">
   <div class="modal" style="width:820px;max-width:95vw">
@@ -1595,7 +1607,7 @@ if (typeof SUPABASE_URL === 'undefined') {
       <input type="file" id="c1-pdf-input" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="caricaPdfC1(this)">
       <button class="btn-secondary" id="c1-btn-sposta" onclick="spostaRuoloC1()">Sposta</button>
       <button class="btn-secondary" id="c1-btn-allega" onclick="document.getElementById('c1-pdf-input').click()">📎 Allega PDF</button>
-      <button class="btn-secondary" id="c1-btn-visualizza" onclick="visualizzaPdfC1(_c1Corrente)" style="display:none">👁 Visualizza PDF</button>
+      <button class="btn-secondary" id="c1-btn-visualizza" onclick="visualizzaPdfC1(_c1Corrente)" style="display:none">👁 Anteprima PDF</button>
       <button class="btn-primary" id="c1-btn-scarica" onclick="scaricaPdfC1(_c1Corrente)" style="display:none">⬇ Scarica PDF</button>
       <button class="btn-secondary" style="color:var(--cessato)" onclick="eliminaC1()">Elimina</button>
       <button class="btn-secondary" onclick="document.getElementById('c1DettaglioModal').classList.remove('open')">Chiudi</button>
@@ -11013,7 +11025,7 @@ function renderArchivioC1() {
       <td style="${td};text-align:right">${e.tot_titoli ?? ''}</td>
       <td style="${td};text-align:right;font-weight:600;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td>
       <td style="${td};text-align:center">${e.file_path
-        ? `<button onclick="event.stopPropagation();visualizzaPdfC1('${e.id}')" title="Visualizza PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">👁</button> <button onclick="event.stopPropagation();scaricaPdfC1('${e.id}')" title="Scarica PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">⬇</button>`
+        ? `<button onclick="event.stopPropagation();visualizzaPdfC1('${e.id}')" title="Anteprima PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">👁</button> <button onclick="event.stopPropagation();scaricaPdfC1('${e.id}')" title="Scarica PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">⬇</button>`
         : '<span style="color:var(--text3);font-size:11px">—</span>'}</td>
     </tr>`).join('')}</tbody></table>`
     : `<div style="padding:40px;text-align:center;color:var(--text3)">Nessun C1 in ${isEsec ? 'Esecutori' : 'Organizzatori'}</div>`;
@@ -11201,22 +11213,75 @@ async function scaricaPdfC1(id) {
   }
 }
 
+let _c1ViewToken = 0;
+let _pdfJsPromise = null;
+function c1CaricaPdfJs() {
+  if (_pdfJsPromise) return _pdfJsPromise;
+  const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  _pdfJsPromise = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = base + 'pdf.min.js';
+    sc.onload = async () => {
+      try {
+        // il worker va servito same-origin: lo scarico e lo passo come blob
+        const w = await fetch(base + 'pdf.worker.min.js').then(r => r.text());
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([w], { type: 'text/javascript' }));
+        resolve(window.pdfjsLib);
+      } catch(err) { reject(err); }
+    };
+    sc.onerror = () => reject(new Error('impossibile caricare il lettore PDF'));
+    document.head.appendChild(sc);
+  }).catch(err => { _pdfJsPromise = null; throw err; });
+  return _pdfJsPromise;
+}
+
+function chiudiViewerC1() {
+  _c1ViewToken++;
+  document.getElementById('c1PdfViewerModal').classList.remove('open');
+  document.getElementById('c1PdfViewerBody').innerHTML = '';
+}
+
 async function visualizzaPdfC1(id) {
   const e = (_c1Data||[]).find(x => x.id === id);
   if (!e || !e.file_path) { showToast('Nessun file allegato', 'error'); return; }
-  const win = window.open('', '_blank');   // aperta subito per evitare il blocco popup
-  if (win) win.document.write('<body style="font-family:Arial;padding:40px;color:#666">⏳ Caricamento documento…</body>');
+  const token = ++_c1ViewToken;
+  const body = document.getElementById('c1PdfViewerBody');
+  document.getElementById('c1PdfViewerTitle').textContent = e.file_nome || 'Documento C1';
+  document.getElementById('c1PdfViewerDown').onclick = () => scaricaPdfC1(id);
+  body.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3)">⏳ Caricamento documento…</div>';
+  document.getElementById('c1PdfViewerModal').classList.add('open');
   try {
     const r = await sbFetch(`/storage/v1/object/c1-pdf/${e.file_path}`);
     if (!r.ok) throw new Error(await r.text());
     const ext = e.file_path.split('.').pop().toLowerCase();
-    const mime = ext === 'pdf' ? 'application/pdf' : (ext === 'png' ? 'image/png' : 'image/jpeg');
-    const url = URL.createObjectURL(new Blob([await r.blob()], { type: mime }));
-    if (win) win.location.href = url; else window.location.href = url;
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    const blob = await r.blob();
+    if (token !== _c1ViewToken) return;
+    if (ext !== 'pdf') {
+      const url = URL.createObjectURL(blob);
+      body.innerHTML = `<img src="${url}" style="max-width:100%;display:block;margin:0 auto" alt="C1">`;
+      return;
+    }
+    const pdfjs = await c1CaricaPdfJs();
+    const pdf = await pdfjs.getDocument({ data: await blob.arrayBuffer() }).promise;
+    if (token !== _c1ViewToken) return;
+    body.innerHTML = '';
+    const larg = Math.max(300, body.clientWidth - 24);
+    const dpr = window.devicePixelRatio || 1;
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      if (token !== _c1ViewToken) return;
+      const vp1 = page.getViewport({ scale: 1 });
+      const scale = larg / vp1.width;
+      const vp = page.getViewport({ scale: scale * dpr });
+      const cv = document.createElement('canvas');
+      cv.width = vp.width; cv.height = vp.height;
+      cv.style.cssText = `width:${Math.floor(vp.width / dpr)}px;height:${Math.floor(vp.height / dpr)}px;display:block;margin:0 auto 10px;box-shadow:0 1px 4px rgba(0,0,0,.25);background:#fff`;
+      body.appendChild(cv);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    }
   } catch(err) {
-    if (win) win.close();
-    showToast('Errore visualizzazione: ' + err.message, 'error');
+    if (token !== _c1ViewToken) return;
+    body.innerHTML = `<div style="padding:30px;text-align:center;color:var(--text2)">Non riesco a mostrare l'anteprima (${ragibEsc(err.message)}).<br>Usa il pulsante Scarica.</div>`;
   }
 }
 
