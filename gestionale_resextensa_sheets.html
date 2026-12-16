@@ -1595,6 +1595,7 @@ if (typeof SUPABASE_URL === 'undefined') {
       <input type="file" id="c1-pdf-input" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="caricaPdfC1(this)">
       <button class="btn-secondary" id="c1-btn-sposta" onclick="spostaRuoloC1()">Sposta</button>
       <button class="btn-secondary" id="c1-btn-allega" onclick="document.getElementById('c1-pdf-input').click()">📎 Allega PDF</button>
+      <button class="btn-secondary" id="c1-btn-visualizza" onclick="visualizzaPdfC1(_c1Corrente)" style="display:none">👁 Visualizza PDF</button>
       <button class="btn-primary" id="c1-btn-scarica" onclick="scaricaPdfC1(_c1Corrente)" style="display:none">⬇ Scarica PDF</button>
       <button class="btn-secondary" style="color:var(--cessato)" onclick="eliminaC1()">Elimina</button>
       <button class="btn-secondary" onclick="document.getElementById('c1DettaglioModal').classList.remove('open')">Chiudi</button>
@@ -11005,14 +11006,14 @@ function renderArchivioC1() {
     <thead><tr><th style="${th}">Data</th><th style="${th}">Locale</th><th style="${th}">Comune</th>${isEsec ? `<th style="${th}">Organizzatore</th>` : ''}<th style="${th}">Opere / Compagnie</th><th style="${th};text-align:right">Titoli</th><th style="${th};text-align:right">Incasso lordo</th><th style="${th};text-align:center">PDF</th></tr></thead>
     <tbody>${righe.map((e,i) => `<tr onclick="apriDettaglioC1('${e.id}')" style="cursor:pointer;background:${i%2?'#fff':'#f9f8f5'}" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background='${i%2?'#fff':'#f9f8f5'}'">
       <td style="${td};white-space:nowrap">${c1Data_(e.data_evento)}${e.ora_evento ? ' · '+e.ora_evento.slice(0,5) : ''}</td>
-      <td style="${td};font-weight:500">${ragibEsc(e.denominazione_locale||'')}</td>
+      <td style="${td};font-weight:500">${ragibEsc(e.denominazione_locale||'')}${e.campi_da_verificare ? ' <span title="Da verificare" style="color:#b26a00">⚠</span>' : ''}</td>
       <td style="${td}">${ragibEsc(e.comune||'')}${e.provincia ? ' ('+ragibEsc(e.provincia)+')' : ''}</td>
       ${isEsec ? `<td style="${td}">${ragibEsc(e.organizzatore||'')}</td>` : ''}
       <td style="${td}">${ragibEsc(e.titolo_opere||'')}<div style="font-size:11px;color:var(--text3)">${ragibEsc(e.compagnie||'')}</div></td>
       <td style="${td};text-align:right">${e.tot_titoli ?? ''}</td>
       <td style="${td};text-align:right;font-weight:600;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td>
       <td style="${td};text-align:center">${e.file_path
-        ? `<button onclick="event.stopPropagation();scaricaPdfC1('${e.id}')" title="Scarica PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">⬇ PDF</button>`
+        ? `<button onclick="event.stopPropagation();visualizzaPdfC1('${e.id}')" title="Visualizza PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">👁</button> <button onclick="event.stopPropagation();scaricaPdfC1('${e.id}')" title="Scarica PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 8px;font-size:13px">⬇</button>`
         : '<span style="color:var(--text3);font-size:11px">—</span>'}</td>
     </tr>`).join('')}</tbody></table>`
     : `<div style="padding:40px;text-align:center;color:var(--text3)">Nessun C1 in ${isEsec ? 'Esecutori' : 'Organizzatori'}</div>`;
@@ -11031,7 +11032,25 @@ async function spostaRuoloC1() {
   showToast('Spostato in ' + (nuovo === 'esecutore' ? 'Esecutori' : 'Organizzatori'));
 }
 
+const C1_CAMPI_EDIT = [
+  ['organizzatore','Organizzatore','text'],['cf_piva_organizzatore','CF / P.IVA organizzatore','text'],
+  ['denominazione_locale','Locale','text'],['comune','Comune','text'],
+  ['provincia','Provincia','text'],['codice_locale','Codice locale','text'],
+  ['tipo_evento_codice','Tipo evento (codice)','text'],['tipo_evento_desc','Tipo evento (descrizione)','text'],
+  ['data_evento','Data','date'],['ora_evento','Ora','time'],
+  ['titolo_opere','Opere','text',true],['n_opere','N° opere','number'],
+  ['autori','Autori','text'],['compagnie','Compagnie / esecutori','text'],
+  ['nazionalita','Nazionalità','text'],['incidenza_intrattenimento','Incidenza intrattenimento (%)','number']
+];
+let _c1InModifica = false;
+
 function apriDettaglioC1(id) {
+  _c1InModifica = false;
+  renderDettaglioC1(id);
+  document.getElementById('c1DettaglioModal').classList.add('open');
+}
+
+function renderDettaglioC1(id) {
   const e = (_c1Data||[]).find(x => x.id === id);
   if (!e) return;
   _c1Corrente = id;
@@ -11040,28 +11059,101 @@ function apriDettaglioC1(id) {
   const campo = (l,v) => `<div><div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3)">${l}</div><div style="font-size:12px;margin-top:2px">${ragibEsc(v||'—')}</div></div>`;
   const td = 'padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px';
   const th = 'padding:6px 10px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);border-bottom:2px solid var(--border)';
-  document.getElementById('c1DettaglioBody').innerHTML = `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
+  const bt = 'border:1px solid var(--border);background:transparent;color:var(--text1);border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer';
+  const flag = e.campi_da_verificare;
+
+  const barra = _c1InModifica
+    ? `<button style="${bt};background:var(--accent);color:#fff;border-color:var(--accent)" onclick="salvaC1(false)">💾 Salva</button>
+       ${flag ? `<button style="${bt};background:#2e7d32;color:#fff;border-color:#2e7d32" onclick="salvaC1(true)">💾 Salva e conferma verificato</button>` : ''}
+       <button style="${bt}" onclick="annullaModificaC1()">Annulla</button>`
+    : `<button style="${bt}" onclick="modificaC1()">✏ Modifica dati</button>
+       ${flag ? `<button style="${bt};background:#2e7d32;color:#fff;border-color:#2e7d32" onclick="confermaVerificaC1()">✔ Conferma verificato</button>` : ''}`;
+
+  const boxFlag = flag ? (_c1InModifica
+    ? `<div style="margin-top:12px;padding:10px 12px;border-radius:6px;background:#fff4d6;border:1px solid #e0b252;color:#7a4b00">
+         <div style="font-weight:700;font-size:12px;margin-bottom:4px">⚠ DA VERIFICARE SULL'ORIGINALE (modifica la nota o svuotala)</div>
+         <textarea id="c1e-campi_da_verificare" rows="2" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #e0b252;border-radius:5px;font-size:12px;font-weight:700;background:#fffdf6;color:#7a4b00">${ragibEsc(flag)}</textarea></div>`
+    : `<div style="margin-top:12px;padding:10px 12px;border-radius:6px;background:#fff4d6;border:1px solid #e0b252;color:#7a4b00;font-size:13px;font-weight:700">⚠ DA VERIFICARE SULL'ORIGINALE: ${ragibEsc(flag)}</div>`) : '';
+
+  const datiHtml = _c1InModifica
+    ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">${C1_CAMPI_EDIT.map(([k,l,t,full]) => {
+        let v = e[k] == null ? '' : e[k];
+        if (k === 'ora_evento' && v) v = String(v).slice(0,5);
+        return `<label style="${full?'grid-column:1/-1;':''}font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3)">${l}
+          <input id="c1e-${k}" type="${t}" ${t==='number'?'step="any"':''} value="${ragibEsc(String(v))}" style="display:block;width:100%;box-sizing:border-box;margin-top:3px;padding:6px 8px;border:1px solid var(--border);border-radius:5px;font-size:12px;text-transform:none;letter-spacing:0;background:var(--bg1,#fff);color:var(--text1)"></label>`;
+      }).join('')}</div>`
+    : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
       ${campo('Organizzatore', e.organizzatore)}${campo('CF / P.IVA', e.cf_piva_organizzatore)}
       ${campo('Locale', e.denominazione_locale + (e.comune ? ' — '+e.comune : '') + (e.provincia ? ' ('+e.provincia+')' : ''))}${campo('Codice locale', e.codice_locale)}
       ${campo('Tipo evento', [e.tipo_evento_codice, e.tipo_evento_desc].filter(Boolean).join(' – '))}${campo('Data / ora', c1Data_(e.data_evento) + (e.ora_evento ? ' ore '+e.ora_evento.slice(0,5) : ''))}
       <div style="grid-column:1/-1">${campo('Opere' + (e.n_opere ? ` (${e.n_opere})` : ''), e.titolo_opere)}</div>
       ${campo('Autori', e.autori)}${campo('Compagnie / esecutori', e.compagnie)}
       ${campo('Nazionalità', e.nazionalita)}${campo('Incidenza intrattenimento', e.incidenza_intrattenimento != null ? e.incidenza_intrattenimento+'%' : '')}
-    </div>
+    </div>`;
+
+  document.getElementById('c1DettaglioBody').innerHTML = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${barra}</div>
+    ${boxFlag}
+    <div style="height:12px"></div>
+    ${datiHtml}
     <table style="border-collapse:collapse;width:100%">
       <thead><tr><th style="${th}">Settore</th><th style="${th};text-align:right">Capienza</th><th style="${th}">Tipo</th><th style="${th};text-align:right">Prezzo</th><th style="${th};text-align:right">Titoli</th><th style="${th};text-align:right">Incasso lordo</th></tr></thead>
       <tbody>${titoli.map(t => `<tr>
         <td style="${td}">${ragibEsc(t.settore||'')}</td><td style="${td};text-align:right">${t.capienza ?? ''}</td><td style="${td}">${ragibEsc(t.tipo_titolo||'')}</td>
         <td style="${td};text-align:right">${c1Euro(t.prezzo_unitario)}</td><td style="${td};text-align:right">${t.n_titoli ?? ''}</td><td style="${td};text-align:right">${c1Euro(t.incasso_lordo)}</td></tr>`).join('')}
         <tr><td colspan="4" style="${td};font-weight:700;text-align:right">Totale</td><td style="${td};text-align:right;font-weight:700;color:var(--accent)">${e.tot_titoli ?? ''}</td><td style="${td};text-align:right;font-weight:700;color:var(--accent)">${c1Euro(e.tot_incasso_lordo)}</td></tr>
-      </tbody></table>
-    ${e.campi_da_verificare ? `<div style="margin-top:12px;padding:8px 10px;border-radius:6px;background:var(--surface2);font-size:11px;color:var(--text3)">⚠ Da verificare sull'originale: ${ragibEsc(e.campi_da_verificare)}</div>` : ''}`;
+      </tbody></table>`;
   document.getElementById('c1-btn-sposta').textContent = (e.ruolo||'organizzatore') === 'esecutore' ? '↔ Sposta in Organizzatori' : '↔ Sposta in Esecutori';
   const haFile = !!e.file_path;
   document.getElementById('c1-btn-scarica').style.display = haFile ? '' : 'none';
+  document.getElementById('c1-btn-visualizza').style.display = haFile ? '' : 'none';
   document.getElementById('c1-btn-allega').textContent = haFile ? '📎 Sostituisci file' : '📎 Allega PDF';
-  document.getElementById('c1DettaglioModal').classList.add('open');
+}
+
+function modificaC1() { _c1InModifica = true; renderDettaglioC1(_c1Corrente); }
+function annullaModificaC1() { _c1InModifica = false; renderDettaglioC1(_c1Corrente); }
+
+async function patchC1(id, payload) {
+  const r = await sbFetch('/rest/v1/c1_eventi?id=eq.' + encodeURIComponent(id), { method: 'PATCH', prefer: 'return=minimal', body: JSON.stringify(payload) });
+  if (!r.ok) {
+    const t = await r.text();
+    throw new Error(/duplicate|23505/.test(t) ? 'esiste già un C1 con stesso locale, data e ora' : t);
+  }
+}
+
+async function salvaC1(conferma) {
+  const e = (_c1Data||[]).find(x => x.id === _c1Corrente);
+  if (!e) return;
+  const payload = {};
+  for (const [k,l,t] of C1_CAMPI_EDIT) {
+    let v = (document.getElementById('c1e-'+k)?.value || '').trim();
+    if (t === 'number') v = v === '' ? null : Number(String(v).replace(',','.'));
+    else if (v === '') v = null;
+    payload[k] = v;
+  }
+  if (!payload.denominazione_locale || !payload.data_evento) { showToast('Locale e data sono obbligatori', 'error'); return; }
+  if (payload.n_opere != null) payload.n_opere = Math.round(payload.n_opere);
+  if (payload.incidenza_intrattenimento != null && isNaN(payload.incidenza_intrattenimento)) { showToast('Incidenza non valida', 'error'); return; }
+  const nota = (document.getElementById('c1e-campi_da_verificare')?.value || '').trim();
+  payload.campi_da_verificare = conferma ? null : (nota || null);
+  try {
+    await patchC1(e.id, payload);
+    showToast(conferma ? 'Salvato e confermato' : 'Modifiche salvate');
+    _c1InModifica = false;
+    await loadArchivioC1();
+    renderDettaglioC1(e.id);
+  } catch(err) { showToast('Errore salvataggio: ' + err.message, 'error'); }
+}
+
+async function confermaVerificaC1() {
+  const e = (_c1Data||[]).find(x => x.id === _c1Corrente);
+  if (!e || !confirm('Confermi di aver verificato questi dati sull\'originale?')) return;
+  try {
+    await patchC1(e.id, { campi_da_verificare: null });
+    showToast('Verifica confermata');
+    await loadArchivioC1();
+    renderDettaglioC1(e.id);
+  } catch(err) { showToast('Errore: ' + err.message, 'error'); }
 }
 
 async function caricaPdfC1(input) {
@@ -11106,6 +11198,25 @@ async function scaricaPdfC1(id) {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch(err) {
     showToast('Errore download: ' + err.message, 'error');
+  }
+}
+
+async function visualizzaPdfC1(id) {
+  const e = (_c1Data||[]).find(x => x.id === id);
+  if (!e || !e.file_path) { showToast('Nessun file allegato', 'error'); return; }
+  const win = window.open('', '_blank');   // aperta subito per evitare il blocco popup
+  if (win) win.document.write('<body style="font-family:Arial;padding:40px;color:#666">⏳ Caricamento documento…</body>');
+  try {
+    const r = await sbFetch(`/storage/v1/object/c1-pdf/${e.file_path}`);
+    if (!r.ok) throw new Error(await r.text());
+    const ext = e.file_path.split('.').pop().toLowerCase();
+    const mime = ext === 'pdf' ? 'application/pdf' : (ext === 'png' ? 'image/png' : 'image/jpeg');
+    const url = URL.createObjectURL(new Blob([await r.blob()], { type: mime }));
+    if (win) win.location.href = url; else window.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch(err) {
+    if (win) win.close();
+    showToast('Errore visualizzazione: ' + err.message, 'error');
   }
 }
 
