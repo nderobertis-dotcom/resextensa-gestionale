@@ -8098,8 +8098,9 @@ async function salvaFattura() {
   statusEl.innerHTML = `<span style="color:var(--text2)">⏳ Caricamento 0/${daProcessare.length}…</span>`;
   checkTokenAndRefresh();
 
-  let ok = 0, err = 0;
+  let ok = 0, err = 0, errConsec = 0, primoErrore = '';
   for (const item of daProcessare) {
+    if (errConsec >= 3) break;   // 3 errori di fila: inutile continuare (evita file orfani su Drive)
     try {
       const d = item.dati;
       const nomeForn = d.fornitore.replace(/[^a-zA-Z0-9À-ÿ\s]/g,'').trim().replace(/\s+/g,'_');
@@ -8129,7 +8130,7 @@ async function salvaFattura() {
           fornitore: d.fornitore, numero: d.numero, data_fattura: d.data,
           imponibile: String(d.imponibile||''), iva: String(d.iva||''), totale: String(d.totale||''),
           stato: 'DA PAGARE', data_pag: '', modalita_pag: '', note_pag: '', note: '',
-          codice_spett: d.codice_spett || '', sort_order: Date.now(),
+          codice_spett: d.codice_spett || '', sort_order: Math.floor(Date.now() / 1000),
         };
         const rSb = await sbFetch('/rest/v1/fatture', { method:'POST', prefer:'return=minimal', body: JSON.stringify(payload) });
         if (!rSb.ok) throw new Error(await rSb.text());
@@ -8143,12 +8144,17 @@ async function salvaFattura() {
           body: JSON.stringify({ values: [row] })
         });
       }
-      ok++;
-      statusEl.innerHTML = `<span style="color:var(--text2)">⏳ Caricamento ${ok}/${daProcessare.length}…</span>`;
+      ok++; errConsec = 0;
+      statusEl.innerHTML = `<span style="color:var(--text2)">⏳ Caricamento ${ok}/${daProcessare.length}${err ? ` — <span style="color:var(--cessato)">${err} errori</span>` : ''}…</span>`;
     } catch(e) {
-      err++;
+      err++; errConsec++;
+      if (!primoErrore) primoErrore = String(e.message || e).slice(0, 300);
       console.error('Errore fattura:', item.dati?.numero, e);
+      statusEl.innerHTML = `<span style="color:var(--text2)">⏳ Caricamento ${ok}/${daProcessare.length} — <span style="color:var(--cessato)">${err} errori</span>…</span>`;
     }
+  }
+  if (errConsec >= 3) {
+    statusEl.innerHTML = `<span style="color:var(--cessato)">⛔ Interrotto dopo 3 errori consecutivi: ${ragibEsc(primoErrore)}</span>`;
   }
 
   const vendita = fattureInCoda.filter(x => x.dati?.fornitore?.startsWith('⚠')).length;
