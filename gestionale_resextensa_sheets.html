@@ -768,6 +768,7 @@ if (typeof SUPABASE_URL === 'undefined') {
         <div class="stat"><div class="stat-n" id="stat-forn-attivi" style="color:var(--attivo)">—</div><div class="stat-l">Attivi</div></div>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn-export" id="forn-import-btn" style="font-size:11px;padding:5px 12px;display:none" onclick="importaFornitoriDaFatture()" title="Ricava le schede dalle fatture di acquisto caricate">📥 Da fatture</button>
         <button class="btn-export" id="forn-csv-btn" style="font-size:11px;padding:5px 12px" onclick="esportaFornitoriCSV()">↓ CSV</button>
       </div>
     </div>
@@ -1594,6 +1595,19 @@ if (typeof SUPABASE_URL === 'undefined') {
     <div class="modal-actions">
       <button class="btn-primary" id="c1PdfViewerDown">⬇ Scarica</button>
       <button class="btn-secondary" onclick="chiudiViewerC1()">Chiudi</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL IMPORT FORNITORI DA FATTURE -->
+<div class="modal-overlay" id="fornImportModal">
+  <div class="modal" style="width:1100px;max-width:97vw">
+    <div class="modal-title">📥 Fornitori dalle fatture di acquisto</div>
+    <div id="fornImportStatus" style="font-size:12px;color:var(--text2);margin-bottom:8px"></div>
+    <div id="fornImportBody" style="max-height:62vh;overflow:auto"></div>
+    <div class="modal-actions">
+      <button class="btn-primary" id="fornImportSave" style="display:none" onclick="salvaFornitoriImportati()">Aggiungi selezionati</button>
+      <button class="btn-secondary" onclick="chiudiFornImport()">Chiudi</button>
     </div>
   </div>
 </div>
@@ -5330,6 +5344,8 @@ async function loadFornitori() {
     // Mostra/nasconde pulsanti admin
     const addBtn = document.getElementById('forn-add-btn');
     if (addBtn) addBtn.style.display = userRole === 'admin' ? '' : 'none';
+    const impBtn = document.getElementById('forn-import-btn');
+    if (impBtn) impBtn.style.display = userRole === 'admin' ? '' : 'none';
 
     const r = await sheetsGet(`${FORN_RANGE}`);
     const rows = r.values || [];
@@ -5353,6 +5369,132 @@ async function loadFornitori() {
     renderFornitoriList();
     document.getElementById('hc-fornitori').textContent = `${fornitori.length} fornitori`;
   } catch(e) { console.warn('Fornitori non caricati:', e); }
+}
+
+// ─── IMPORT FORNITORI DALLE FATTURE DI ACQUISTO ───────────────────────────────
+let _fornImpCand = [];
+function chiudiFornImport() { _fornImpAbort = true; document.getElementById('fornImportModal').classList.remove('open'); }
+let _fornImpAbort = false;
+
+function estraiXmlFattura(text) {
+  // supporta anche .xml.p7m (busta firmata): prende il blocco XML interno
+  const i = text.search(/<\?xml|<(?:\w+:)?FatturaElettronica/);
+  if (i < 0) throw new Error('XML non trovato');
+  let t = text.slice(i);
+  const m = [...t.matchAll(/<\/(?:\w+:)?FatturaElettronica>/g)].pop();
+  if (m) t = t.slice(0, m.index + m[0].length);
+  return t;
+}
+const _normNome = x => (x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const _normPiva = x => (x||'').toUpperCase().replace(/\s/g,'').replace(/^IT/,'');
+
+async function importaFornitoriDaFatture() {
+  if (userRole !== 'admin') { showToast('Solo gli amministratori possono importare fornitori', 'error'); return; }
+  _fornImpAbort = false; _fornImpCand = [];
+  const st = document.getElementById('fornImportStatus'), body = document.getElementById('fornImportBody');
+  document.getElementById('fornImportSave').style.display = 'none';
+  body.innerHTML = '';
+  st.textContent = '⏳ Leggo fatture e fornitori esistenti…';
+  document.getElementById('fornImportModal').classList.add('open');
+  try {
+    await loadFatture(); await loadFornitori();
+    // raggruppa le fatture per fornitore
+    const gruppi = new Map();
+    for (const f of fatture) {
+      if (!f.fornitore || f.fornitore.startsWith('⚠')) continue;
+      const k = _normNome(f.fornitore); if (!k) continue;
+      const g = gruppi.get(k) || { nome: f.fornitore, fatture: [], tot: 0 };
+      g.fatture.push(f); g.tot += parseFloat(f.totale) || 0;
+      gruppi.set(k, g);
+    }
+    const lista = [...gruppi.values()].map(g => {
+      const conFile = g.fatture.filter(x => x.file_id).sort((a,b) => (b.data_fattura||'').localeCompare(a.data_fattura||''));
+      return { ...g, rif: conFile[0] || null };
+    });
+    const risultati = []; const falliti = [];
+    let fatti = 0, idx = 0;
+    const worker = async () => {
+      while (idx < lista.length && !_fornImpAbort) {
+        const g = lista[idx++];
+        try {
+          if (!g.rif) throw new Error('nessun file XML su Drive');
+          checkTokenAndRefresh();
+          const dati = parseFatturaXML(estraiXmlFattura(await fetchXMLFromDrive(g.rif.file_id)));
+          risultati.push({ g, dati });
+        } catch(e) { falliti.push({ nome: g.nome, motivo: e.message || String(e) }); }
+        fatti++;
+        st.textContent = `⏳ Lettura fatture XML ${fatti}/${lista.length}…`;
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (_fornImpAbort) return;
+
+    // unisce i gruppi con stessa P.IVA e confronta con i fornitori già presenti
+    const pivaEsist = new Set(fornitori.map(f => _normPiva(f.piva)).filter(Boolean));
+    const nomiEsist = new Set(fornitori.map(f => _normNome(f.ragione_sociale)));
+    const perPiva = new Map();
+    for (const { g, dati } of risultati) {
+      const piva = _normPiva(dati.piva_forn);
+      const key = piva || 'N:' + _normNome(g.nome);
+      const c = perPiva.get(key);
+      if (c) { c.nFatt += g.fatture.length; c.tot += g.tot; if (g.nome.length > c.nome.length) c.nome = g.nome; continue; }
+      const sd = dati.sede_forn || {};
+      perPiva.set(key, {
+        nome: g.nome, piva: dati.piva_forn || '', cf: dati.cf_forn || '', tel: dati.telefono_forn || '', email: dati.email_forn || '',
+        indirizzo: sd.indirizzo || '', citta: [sd.cap, sd.comune].filter(Boolean).join(' ') + (sd.provincia ? ' (' + sd.provincia + ')' : ''),
+        nFatt: g.fatture.length, tot: g.tot, categoria: ''
+      });
+    }
+    _fornImpCand = [...perPiva.values()].sort((a,b) => a.nome.localeCompare(b.nome)).map(c => ({
+      ...c, esiste: (c.piva && pivaEsist.has(_normPiva(c.piva))) || nomiEsist.has(_normNome(c.nome))
+    }));
+    renderFornImport(falliti);
+  } catch(e) {
+    st.innerHTML = `<span style="color:var(--cessato)">Errore: ${ragibEsc(e.message || String(e))}</span>`;
+  }
+}
+
+function renderFornImport(falliti) {
+  const st = document.getElementById('fornImportStatus'), body = document.getElementById('fornImportBody');
+  const nuovi = _fornImpCand.filter(c => !c.esiste).length;
+  st.innerHTML = `<strong>${_fornImpCand.length}</strong> fornitori trovati nelle fatture · <strong style="color:var(--attivo)">${nuovi} nuovi</strong> · ${_fornImpCand.length - nuovi} già presenti (non selezionati)${falliti.length ? ` · <span style="color:var(--cessato)">${falliti.length} non leggibili</span>` : ''}.<br>Controlla i dati, scegli la categoria e deseleziona chi non vuoi aggiungere.`;
+  const th = 'padding:5px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);border-bottom:2px solid var(--border);position:sticky;top:0;background:var(--bg1,#fff)';
+  const td = 'padding:4px 6px;border-bottom:1px solid var(--border);font-size:11px;vertical-align:middle';
+  const inp = (i,k,v,w) => `<input value="${ragibEsc(v||'')}" onchange="_fornImpCand[${i}].${k}=this.value" style="width:${w}px;padding:3px 5px;border:1px solid var(--border);border-radius:4px;font-size:11px;background:var(--bg1,#fff);color:var(--text1)">`;
+  body.innerHTML = `<table style="border-collapse:collapse;width:100%"><thead><tr>
+    <th style="${th}"><input type="checkbox" onchange="_fornImpCand.forEach((c,i)=>{if(!c.esiste){c.sel=this.checked;document.getElementById('fi-sel-'+i).checked=this.checked}})" checked title="Seleziona tutti i nuovi"></th>
+    <th style="${th}">Ragione sociale</th><th style="${th}">P.IVA</th><th style="${th}">C.F.</th><th style="${th}">Indirizzo</th><th style="${th}">Città</th><th style="${th}">Email</th><th style="${th}">Tel.</th><th style="${th}">Categoria</th><th style="${th};text-align:right">Fatt.</th><th style="${th};text-align:right">Totale</th></tr></thead><tbody>
+    ${_fornImpCand.map((c,i) => { c.sel = !c.esiste; return `<tr style="${c.esiste ? 'opacity:.55' : ''}">
+      <td style="${td}"><input type="checkbox" id="fi-sel-${i}" ${c.sel?'checked':''} ${c.esiste?'disabled':''} onchange="_fornImpCand[${i}].sel=this.checked"></td>
+      <td style="${td}">${inp(i,'nome',c.nome,200)}${c.esiste ? ' <span style="font-size:10px;color:var(--text3)">già presente</span>' : ''}</td>
+      <td style="${td}">${inp(i,'piva',c.piva,100)}</td><td style="${td}">${inp(i,'cf',c.cf,120)}</td>
+      <td style="${td}">${inp(i,'indirizzo',c.indirizzo,150)}</td><td style="${td}">${inp(i,'citta',c.citta,140)}</td>
+      <td style="${td}">${inp(i,'email',c.email,150)}</td><td style="${td}">${inp(i,'tel',c.tel,90)}</td>
+      <td style="${td}"><select onchange="_fornImpCand[${i}].categoria=this.value" style="font-size:11px;padding:3px;border:1px solid var(--border);border-radius:4px;background:var(--bg1,#fff);color:var(--text1)"><option value=""></option>${FORN_CATEGORIE.map(x=>`<option>${x}</option>`).join('')}</select></td>
+      <td style="${td};text-align:right">${c.nFatt}</td><td style="${td};text-align:right">${c.tot.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>`; }).join('')}
+    </tbody></table>
+    ${falliti.length ? `<div style="margin-top:12px;font-size:11px;color:var(--cessato)"><strong>Non letti (${falliti.length}):</strong> ${falliti.map(f => ragibEsc(f.nome) + ' — ' + ragibEsc(f.motivo)).join(' · ')}</div>` : ''}`;
+  document.getElementById('fornImportSave').style.display = nuovi ? '' : 'none';
+}
+
+async function salvaFornitoriImportati() {
+  const sel = _fornImpCand.filter(c => c.sel && !c.esiste && (c.nome||'').trim());
+  if (!sel.length) { showToast('Nessun fornitore selezionato', 'error'); return; }
+  if (!confirm(`Aggiungere ${sel.length} fornitori al foglio Fornitori?`)) return;
+  const t = Date.now();
+  const rows = sel.map((c,i) => ['FO-' + t + '-' + i, c.nome.trim(), c.categoria || '', c.piva || '', c.cf || '', '', c.tel || '', c.email || '',
+    c.indirizzo || '', c.citta || '', 'ATTIVO', '', 'Da fatture di acquisto']);
+  try {
+    checkTokenAndRefresh();
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(FORN_SHEET+'!A:M')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: rows })
+    });
+    if (!r.ok) throw new Error(await r.text());
+    showToast(`✅ ${rows.length} fornitori aggiunti`, 'success');
+    chiudiFornImport();
+    await loadFornitori();
+  } catch(e) { showToast('Errore salvataggio: ' + (e.message || e), 'error'); }
 }
 
 function updateFornitoriStats() {
