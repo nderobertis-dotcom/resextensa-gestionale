@@ -428,6 +428,20 @@ if (typeof SUPABASE_URL === 'undefined') {
 </head>
 <body>
 
+<!-- SUPABASE LOGIN (gate accesso ai dati) -->
+<div id="sbLoginOverlay" style="display:none;position:fixed;inset:0;z-index:99999;background:var(--bg1,#fff);align-items:center;justify-content:center;padding:16px">
+  <div style="width:100%;max-width:340px;text-align:center">
+    <img src="resextensa_logo.png" style="width:140px;height:auto;margin:0 auto 10px;display:block" alt="RESEXTENSA">
+    <div style="font-size:13px;color:var(--text2,#666);margin-bottom:18px">Gestionale — accesso riservato</div>
+    <form onsubmit="event.preventDefault();sbDoLogin()" style="display:flex;flex-direction:column;gap:10px">
+      <input id="sbLoginEmail" type="email" autocomplete="username" placeholder="Email" style="padding:10px;border:1px solid var(--border,#ccc);border-radius:6px;font-size:14px;background:var(--bg1,#fff);color:var(--text1,#111)">
+      <input id="sbLoginPw" type="password" autocomplete="current-password" placeholder="Password" style="padding:10px;border:1px solid var(--border,#ccc);border-radius:6px;font-size:14px;background:var(--bg1,#fff);color:var(--text1,#111)">
+      <button id="sbLoginBtn" type="submit" style="padding:10px;border:0;border-radius:6px;background:var(--accent,#7a1f2b);color:#fff;font-size:14px;cursor:pointer">Accedi</button>
+      <div id="sbLoginErr" style="color:#c0392b;font-size:12px;min-height:16px"></div>
+    </form>
+  </div>
+</div>
+
 <!-- LOGIN SCREEN (shown before auth) -->
 <div id="loginScreen" class="login-screen">
   <div class="login-logo"><img src="resextensa_logo.png" style="width:160px;height:auto;display:block;margin:0 auto 8px" alt="RESEXTENSA"></div>
@@ -452,6 +466,7 @@ if (typeof SUPABASE_URL === 'undefined') {
   <header>
     <div class="logo" style="display:flex;align-items:center;gap:10px;height:100%"><img src="resextensa_logo.png" style="height:44px;width:auto;object-fit:contain" alt="RESEXTENSA"><span style="font-family:'DM Serif Display',serif;font-size:20px;color:var(--accent)">RESEXTENSA <span style="font-style:italic;color:var(--text2);font-size:13px;font-family:Inter,sans-serif;font-weight:300;margin-left:4px">Ass. Culturale — Bari</span></span></div>
     <div class="header-right">
+      <div style="display:flex;align-items:center;gap:8px;margin-right:12px;font-size:11px;color:var(--text2)"><span id="sbUserEmail"></span><button onclick="sbLogout()" style="border:1px solid var(--border);background:transparent;color:var(--text2);border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer">Esci</button></div>
       <div class="sync-status" id="syncStatus" onclick="loadFromSheets()" title="Clicca per aggiornare">
         <div class="sync-dot loading" id="syncDot"></div>
         <span id="syncText">Connessione…</span>
@@ -8930,21 +8945,119 @@ async function eliminaContrattiForn(fileId, fornId, ragioneSociale) {
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ─── SUPABASE HELPER ──────────────────────────────────────────────────────────
-function sbFetch(path, options = {}) {
-  const url = (typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : '') + path;
-  const key = typeof SUPABASE_ANON !== 'undefined' ? SUPABASE_ANON : '';
-  return fetch(url, {
-    ...options,
-    headers: {
-      'apikey': key,
-      'Authorization': 'Bearer ' + key,
-      'Content-Type': 'application/json',
-      'Prefer': options.prefer || '',
-      ...(options.headers || {})
-    }
+// ─── SUPABASE HELPER + AUTH (email/password, sessione in localStorage) ─────────
+const SB_SESSION_KEY = 'gest_sb_session';
+let _sbSession = null;
+let _sbRefreshing = null;
+try { _sbSession = JSON.parse(localStorage.getItem(SB_SESSION_KEY) || 'null'); } catch(e) { _sbSession = null; }
+
+function sbSaveSession(sess) {
+  _sbSession = sess;
+  try { sess ? localStorage.setItem(SB_SESSION_KEY, JSON.stringify(sess)) : localStorage.removeItem(SB_SESSION_KEY); } catch(e) {}
+}
+function sbSessionFromToken(j) {
+  sbSaveSession({
+    access_token: j.access_token,
+    refresh_token: j.refresh_token,
+    expires_at: Date.now() + (j.expires_in || 3600) * 1000,
+    email: (j.user && j.user.email) || (_sbSession && _sbSession.email) || ''
   });
 }
+function sbAuthPost(path, body, token) {
+  return fetch(SUPABASE_URL + path, {
+    method: 'POST',
+    headers: { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + (token || SUPABASE_ANON), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {})
+  });
+}
+function sbRefresh() {
+  if (_sbRefreshing) return _sbRefreshing;
+  if (!_sbSession || !_sbSession.refresh_token) return Promise.resolve(false);
+  _sbRefreshing = sbAuthPost('/auth/v1/token?grant_type=refresh_token', { refresh_token: _sbSession.refresh_token })
+    .then(async r => {
+      if (!r.ok) { if (r.status >= 400 && r.status < 500) sbSaveSession(null); return false; }
+      sbSessionFromToken(await r.json()); return true;
+    })
+    .catch(() => false)
+    .finally(() => { _sbRefreshing = null; });
+  return _sbRefreshing;
+}
+async function sbToken() {
+  if (!_sbSession) return null;
+  if (Date.now() > _sbSession.expires_at - 60000) await sbRefresh();
+  return _sbSession ? _sbSession.access_token : null;
+}
+
+async function sbFetch(path, options = {}) {
+  const base = typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : '';
+  const key  = typeof SUPABASE_ANON !== 'undefined' ? SUPABASE_ANON : '';
+  const doFetch = async () => {
+    const tok = await sbToken();
+    return fetch(base + path, {
+      ...options,
+      headers: {
+        'apikey': key,
+        'Authorization': 'Bearer ' + (tok || key),
+        'Content-Type': 'application/json',
+        'Prefer': options.prefer || '',
+        ...(options.headers || {})
+      }
+    });
+  };
+  let r = await doFetch();
+  if (r.status === 401 && _sbSession) {
+    if (await sbRefresh()) r = await doFetch();
+    if (r.status === 401) sbShowLogin('Sessione scaduta, accedi di nuovo.');
+  }
+  return r;
+}
+
+function sbShowLogin(msg) {
+  const o = document.getElementById('sbLoginOverlay');
+  if (!o) return;
+  o.style.display = 'flex';
+  const e = document.getElementById('sbLoginErr');
+  if (e) e.textContent = msg || '';
+  setTimeout(() => { const i = document.getElementById('sbLoginEmail'); if (i) i.focus(); }, 50);
+}
+async function sbDoLogin() {
+  const email = document.getElementById('sbLoginEmail').value.trim();
+  const pw = document.getElementById('sbLoginPw').value;
+  const err = document.getElementById('sbLoginErr');
+  const btn = document.getElementById('sbLoginBtn');
+  if (!email || !pw) { err.textContent = 'Inserisci email e password.'; return; }
+  btn.disabled = true; err.textContent = '';
+  try {
+    const r = await sbAuthPost('/auth/v1/token?grant_type=password', { email, password: pw });
+    if (!r.ok) { err.textContent = r.status === 400 ? 'Email o password non corretti.' : 'Accesso non riuscito (' + r.status + ').'; return; }
+    sbSessionFromToken(await r.json());
+    // verifica che l'utente sia nell'allowlist
+    const chk = await sbFetch('/rest/v1/rpc/is_gestionale_user', { method: 'POST', body: '{}' });
+    const ok = chk.ok && (await chk.json()) === true;
+    if (!ok) { await sbLogout(true); err.textContent = 'Account non autorizzato per questo gestionale.'; return; }
+    location.reload();
+  } catch(e) {
+    err.textContent = 'Errore di rete: ' + e.message;
+  } finally { btn.disabled = false; }
+}
+async function sbLogout(silent) {
+  try { if (_sbSession) await sbAuthPost('/auth/v1/logout', {}, _sbSession.access_token); } catch(e) {}
+  sbSaveSession(null);
+  if (!silent) location.reload();
+}
+// Gate: senza sessione Supabase l'app non parte (mostra solo il login)
+(function() {
+  const orig = window.onload;
+  window.onload = function(ev) {
+    if (!_sbSession) { sbShowLogin(''); return; }
+    const em = document.getElementById('sbUserEmail');
+    if (em) em.textContent = _sbSession.email || '';
+    if (typeof orig === 'function') orig.call(window, ev);
+    // controllo in background: se l'utente non e' piu' autorizzato, esce
+    sbFetch('/rest/v1/rpc/is_gestionale_user', { method: 'POST', body: '{}' })
+      .then(r => r.ok ? r.json() : null).then(v => { if (v === false) { sbLogout(true); sbShowLogin('Account non autorizzato.'); } }).catch(()=>{});
+  };
+})();
 
 // ─── TEATRI ───────────────────────────────────────────────────────────────────
 const TEATRI_SHEET = 'Teatri';
