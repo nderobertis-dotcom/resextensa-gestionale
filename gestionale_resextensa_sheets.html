@@ -1606,7 +1606,7 @@ if (typeof SUPABASE_URL === 'undefined') {
     <div id="fornImportStatus" style="font-size:12px;color:var(--text2);margin-bottom:8px"></div>
     <div id="fornImportBody" style="max-height:62vh;overflow:auto"></div>
     <div class="modal-actions">
-      <button class="btn-primary" id="fornImportSave" style="display:none" onclick="salvaFornitoriImportati()">Aggiungi selezionati</button>
+      <button class="btn-primary" id="fornImportSave" style="display:none" onclick="salvaFornitoriImportati()">Applica selezionati</button>
       <button class="btn-secondary" onclick="chiudiFornImport()">Chiudi</button>
     </div>
   </div>
@@ -2202,9 +2202,10 @@ async function sheetsGet(range) {
   return r.json();
 }
 
-async function sheetsUpdate(range, values) {
+async function sheetsUpdate(range, values, raw = false) {
+  // raw=true: i valori restano testo (necessario per P.IVA, CF, CAP, telefoni che iniziano con 0)
   if (!checkTokenAndRefresh()) throw new Error('Token scaduto');
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`;
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(range)}?valueInputOption=${raw ? 'RAW' : 'USER_ENTERED'}`;
   const r = await fetch(url, {
     method: 'PUT',
     headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
@@ -4511,7 +4512,7 @@ async function sortAndSaveCompagnie() {
     compagnie.sort((a,b) => (a.ragione_sociale||'').localeCompare(b.ragione_sociale||'', 'it'));
     const allRows = compagnie.map(c => Object.keys(COMP_COL).map(k => c[k]||''));
     await sheetsClear(`${COMP_SHEET}!A3:T${3 + compagnie.length + 10}`);
-    await sheetsUpdate(`${COMP_SHEET}!A3:T${3 + compagnie.length - 1}`, allRows);
+    await sheetsUpdate(`${COMP_SHEET}!A3:T${3 + compagnie.length - 1}`, allRows, true);
     compagnie.forEach((c,i) => { compSheetRowMap[c.id] = i + 3; });
     renderCompagnieList();
     if (selectedCompId) { const found = compagnie.find(x=>x.id===selectedCompId); if(found) renderCompDetail(found); }
@@ -4533,7 +4534,7 @@ async function saveEditComp(id) {
   const row = Object.keys(COMP_COL).map(k => c[k]||'');
   const sheetRow = compSheetRowMap[id];
   try {
-    await sheetsUpdate(`${COMP_SHEET}!A${sheetRow}:T${sheetRow}`, [row]);
+    await sheetsUpdate(`${COMP_SHEET}!A${sheetRow}:T${sheetRow}`, [row], true);
     showToast('Compagnia salvata', 'success');
   } catch(e) { showToast('Errore: '+e.message, 'error'); }
 }
@@ -5430,7 +5431,9 @@ async function importaFornitoriDaFatture() {
     if (_fornImpAbort) return;
 
     // unisce i gruppi con stessa P.IVA e confronta con i fornitori già presenti
-    const pivaEsist = new Set(fornitori.map(f => _normPiva(f.piva)).filter(Boolean));
+    const _chiave = x => _normPiva(x).replace(/^0+/, '');
+    const pivaEsist = new Map();   // chiave senza zeri iniziali -> {idx, piva}
+    fornitori.forEach((f, idx) => { const k = _chiave(f.piva); if (k && !pivaEsist.has(k)) pivaEsist.set(k, { idx, piva: (f.piva||'').trim() }); });
     const nomiEsist = new Set(fornitori.map(f => _normNome(f.ragione_sociale)));
     const perPiva = new Map();
     for (const { g, dati } of risultati) {
@@ -5445,9 +5448,12 @@ async function importaFornitoriDaFatture() {
         nFatt: g.fatture.length, tot: g.tot, categoria: ''
       });
     }
-    _fornImpCand = [...perPiva.values()].sort((a,b) => a.nome.localeCompare(b.nome)).map(c => ({
-      ...c, esiste: (c.piva && pivaEsist.has(_normPiva(c.piva))) || nomiEsist.has(_normNome(c.nome))
-    }));
+    _fornImpCand = [...perPiva.values()].sort((a,b) => a.nome.localeCompare(b.nome)).map(c => {
+      const ex = c.piva ? pivaEsist.get(_chiave(c.piva)) : null;
+      // stessa P.IVA ma nel foglio mancano gli zeri iniziali (es. 8259850728 invece di 08259850728)
+      const fix = ex && /^\d+$/.test(ex.piva) && ex.piva !== _normPiva(c.piva) ? { idx: ex.idx, da: ex.piva, a: _normPiva(c.piva), sel: true } : null;
+      return { ...c, esiste: !!ex || nomiEsist.has(_normNome(c.nome)), fix };
+    });
     renderFornImport(falliti);
   } catch(e) {
     st.innerHTML = `<span style="color:var(--cessato)">Errore: ${ragibEsc(e.message || String(e))}</span>`;
@@ -5457,41 +5463,46 @@ async function importaFornitoriDaFatture() {
 function renderFornImport(falliti) {
   const st = document.getElementById('fornImportStatus'), body = document.getElementById('fornImportBody');
   const nuovi = _fornImpCand.filter(c => !c.esiste).length;
-  st.innerHTML = `<strong>${_fornImpCand.length}</strong> fornitori trovati nelle fatture · <strong style="color:var(--attivo)">${nuovi} nuovi</strong> · ${_fornImpCand.length - nuovi} già presenti (non selezionati)${falliti.length ? ` · <span style="color:var(--cessato)">${falliti.length} non leggibili</span>` : ''}.<br>Controlla i dati, scegli la categoria e deseleziona chi non vuoi aggiungere.`;
+  const nFix = _fornImpCand.filter(c => c.fix).length;
+  st.innerHTML = `<strong>${_fornImpCand.length}</strong> fornitori trovati nelle fatture · <strong style="color:var(--attivo)">${nuovi} nuovi</strong> · ${_fornImpCand.length - nuovi} già presenti (non selezionati)${nFix ? ` · <strong style="color:var(--cessato)">${nFix} P.IVA da correggere (zeri iniziali persi)</strong>` : ''}${falliti.length ? ` · <span style="color:var(--cessato)">${falliti.length} non leggibili</span>` : ''}.<br>Controlla i dati, scegli la categoria e deseleziona chi non vuoi aggiungere.`;
   const th = 'padding:5px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);border-bottom:2px solid var(--border);position:sticky;top:0;background:var(--bg1,#fff)';
   const td = 'padding:4px 6px;border-bottom:1px solid var(--border);font-size:11px;vertical-align:middle';
   const inp = (i,k,v,w) => `<input value="${ragibEsc(v||'')}" onchange="_fornImpCand[${i}].${k}=this.value" style="width:${w}px;padding:3px 5px;border:1px solid var(--border);border-radius:4px;font-size:11px;background:var(--bg1,#fff);color:var(--text1)">`;
   body.innerHTML = `<table style="border-collapse:collapse;width:100%"><thead><tr>
     <th style="${th}"><input type="checkbox" onchange="_fornImpCand.forEach((c,i)=>{if(!c.esiste){c.sel=this.checked;document.getElementById('fi-sel-'+i).checked=this.checked}})" checked title="Seleziona tutti i nuovi"></th>
     <th style="${th}">Ragione sociale</th><th style="${th}">P.IVA</th><th style="${th}">C.F.</th><th style="${th}">Indirizzo</th><th style="${th}">Città</th><th style="${th}">Email</th><th style="${th}">Tel.</th><th style="${th}">Categoria</th><th style="${th};text-align:right">Fatt.</th><th style="${th};text-align:right">Totale</th></tr></thead><tbody>
-    ${_fornImpCand.map((c,i) => { c.sel = !c.esiste; return `<tr style="${c.esiste ? 'opacity:.55' : ''}">
+    ${_fornImpCand.map((c,i) => { c.sel = !c.esiste; return `<tr style="${c.esiste && !c.fix ? 'opacity:.55' : ''}">
       <td style="${td}"><input type="checkbox" id="fi-sel-${i}" ${c.sel?'checked':''} ${c.esiste?'disabled':''} onchange="_fornImpCand[${i}].sel=this.checked"></td>
       <td style="${td}">${inp(i,'nome',c.nome,200)}${c.esiste ? ' <span style="font-size:10px;color:var(--text3)">già presente</span>' : ''}</td>
-      <td style="${td}">${inp(i,'piva',c.piva,100)}</td><td style="${td}">${inp(i,'cf',c.cf,120)}</td>
+      <td style="${td}">${c.fix ? `<span style="color:var(--cessato);text-decoration:line-through">${ragibEsc(c.fix.da)}</span> → <strong>${ragibEsc(c.fix.a)}</strong><br><label style="font-size:10px"><input type="checkbox" checked onchange="_fornImpCand[${i}].fix.sel=this.checked"> correggi nel foglio</label>` : inp(i,'piva',c.piva,100)}</td><td style="${td}">${inp(i,'cf',c.cf,120)}</td>
       <td style="${td}">${inp(i,'indirizzo',c.indirizzo,150)}</td><td style="${td}">${inp(i,'citta',c.citta,140)}</td>
       <td style="${td}">${inp(i,'email',c.email,150)}</td><td style="${td}">${inp(i,'tel',c.tel,90)}</td>
       <td style="${td}"><select onchange="_fornImpCand[${i}].categoria=this.value" style="font-size:11px;padding:3px;border:1px solid var(--border);border-radius:4px;background:var(--bg1,#fff);color:var(--text1)"><option value=""></option>${FORN_CATEGORIE.map(x=>`<option>${x}</option>`).join('')}</select></td>
       <td style="${td};text-align:right">${c.nFatt}</td><td style="${td};text-align:right">${c.tot.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>`; }).join('')}
     </tbody></table>
     ${falliti.length ? `<div style="margin-top:12px;font-size:11px;color:var(--cessato)"><strong>Non letti (${falliti.length}):</strong> ${falliti.map(f => ragibEsc(f.nome) + ' — ' + ragibEsc(f.motivo)).join(' · ')}</div>` : ''}`;
-  document.getElementById('fornImportSave').style.display = nuovi ? '' : 'none';
+  document.getElementById('fornImportSave').style.display = (nuovi || nFix) ? '' : 'none';
 }
 
 async function salvaFornitoriImportati() {
   const sel = _fornImpCand.filter(c => c.sel && !c.esiste && (c.nome||'').trim());
-  if (!sel.length) { showToast('Nessun fornitore selezionato', 'error'); return; }
-  if (!confirm(`Aggiungere ${sel.length} fornitori al foglio Fornitori?`)) return;
+  const fixes = _fornImpCand.filter(c => c.fix && c.fix.sel);
+  if (!sel.length && !fixes.length) { showToast('Nessuna modifica selezionata', 'error'); return; }
+  if (!confirm(`Aggiungere ${sel.length} fornitori e correggere ${fixes.length} P.IVA nel foglio Fornitori?`)) return;
   const t = Date.now();
   const rows = sel.map((c,i) => ['FO-' + t + '-' + i, c.nome.trim(), c.categoria || '', c.piva || '', c.cf || '', '', c.tel || '', c.email || '',
     c.indirizzo || '', c.citta || '', 'ATTIVO', '', 'Da fatture di acquisto']);
   try {
     checkTokenAndRefresh();
-    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(FORN_SHEET+'!A:M')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ values: rows })
-    });
-    if (!r.ok) throw new Error(await r.text());
-    showToast(`✅ ${rows.length} fornitori aggiunti`, 'success');
+    for (const c of fixes) await sheetsUpdate(`${FORN_SHEET}!D${c.fix.idx + 2}`, [[c.fix.a]], true);
+    if (rows.length) {
+      const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(FORN_SHEET+'!A:M')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: rows })
+      });
+      if (!r.ok) throw new Error(await r.text());
+    }
+    showToast(`✅ ${rows.length} fornitori aggiunti, ${fixes.length} P.IVA corrette`, 'success');
     chiudiFornImport();
     await loadFornitori();
   } catch(e) { showToast('Errore salvataggio: ' + (e.message || e), 'error'); }
@@ -5659,7 +5670,7 @@ async function salvaFornitore() {
     const sheetRow = idx + 2;
     const row = [editId, g('ragione_sociale'), g('categoria'), g('piva'), g('cf_fornitore'),
                  g('referente'), g('telefono'), g('email'), g('indirizzo'), g('citta'), g('stato'), g('pec'), g('note')];
-    await sheetsUpdate(`${FORN_SHEET}!A${sheetRow}:M${sheetRow}`, [row]);
+    await sheetsUpdate(`${FORN_SHEET}!A${sheetRow}:M${sheetRow}`, [row], true);
     showToast('Fornitore aggiornato', 'success');
   } else {
     // Nuovo fornitore — append diretto al foglio Fornitori
