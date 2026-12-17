@@ -7781,8 +7781,17 @@ async function salvaImportVendita() {
           const r = await sbFetch('/rest/v1/clienti', { method: 'POST', prefer: 'return=representation', body: JSON.stringify({
             ragione_sociale: d.cliente_nome, tipo: d.piva ? 'AZIENDA' : 'PRIVATO', piva: d.piva || null, cf: d.cf || null, codice_sdi: d.sdi || null, pec: d.pec || null,
             indirizzo: d.indirizzo || null, cap: d.cap || null, citta: d.citta || null, provincia: d.provincia || null }) });
-          if (!r.ok) throw new Error(await fvErr(r));
-          cliId = (await r.json())[0].id; cache.set(k, cliId);
+          if (r.ok) { cliId = (await r.json())[0].id; }
+          else {
+            const t = await r.text();
+            if (!/23505|duplicate/i.test(t) || !d.piva) throw new Error(t);
+            // cliente già presente (es. import precedente o elenco non aggiornato): lo riuso
+            const rq = await sbFetch('/rest/v1/clienti?select=id&piva=eq.' + encodeURIComponent(d.piva));
+            const ex = rq.ok ? await rq.json() : [];
+            if (!ex.length) throw new Error(t);
+            cliId = ex[0].id;
+          }
+          cache.set(k, cliId);
         }
       }
       let fileId = null, nomeFile = null;
