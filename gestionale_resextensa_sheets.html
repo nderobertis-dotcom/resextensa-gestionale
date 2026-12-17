@@ -7622,7 +7622,11 @@ function openFatturaVenditaModal(id) {
     inp('totale', 'Totale (€)', 'number', false, 'step="0.01"') + inp('data_scadenza', 'Scadenza pagamento', 'date') +
     sel('stato', 'Stato', [['DA INCASSARE', 'Da incassare'], ['INCASSATA', 'Incassata'], ['BOZZA', '📝 Bozza (non ancora emessa)']]) + inp('data_incasso', 'Data incasso', 'date') +
     inp('modalita_incasso', 'Modalità di incasso (bonifico, contanti…)', 'text', true) +
-    inp('descrizione', 'Descrizione', 'text', true) + inp('note', 'Note', 'text', true) +
+    inp('descrizione', 'Descrizione', 'text', true) +
+    `<div style="grid-column:1/-1;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);margin-top:4px;border-top:1px solid var(--border);padding-top:8px">Documenti correlati</div>` +
+    inp('rif_cup', 'Codice CUP') + inp('rif_cig', 'Codice CIG') + inp('rif_documento', 'N° documento correlato') + inp('rif_data', 'Data documento correlato', 'date') +
+    inp('rif_commessa', 'Codice commessa o convenzione', 'text', true) +
+    inp('note', 'Note', 'text', true) +
     (isEdit ? `<div style="grid-column:1/-1"><button class="btn-modify" onclick="stampaFatturaVendita('${f.id}')">🖨 Stampa / PDF (copia di cortesia)</button></div>` : '') +
     (isEdit && adm ? `<div style="grid-column:1/-1"><button class="btn-danger" onclick="eliminaFatturaVendita('${f.id}')">✕ Elimina fattura</button></div>` : '');
   document.getElementById('fvModal').dataset.editId = id || '';
@@ -7653,6 +7657,7 @@ async function salvaFatturaVendita() {
       imponibile: fvNum(g('imponibile')), iva: fvNum(g('iva')), totale: fvNum(g('totale')),
       stato: (g('stato') === 'BOZZA' ? 'DA INCASSARE' : g('stato')) || 'DA INCASSARE', data_scadenza: g('data_scadenza') || null, data_incasso: g('stato') === 'INCASSATA' ? (g('data_incasso') || new Date().toISOString().slice(0, 10)) : null,
       bozza: g('stato') === 'BOZZA',
+      rif_cup: g('rif_cup') || null, rif_cig: g('rif_cig') || null, rif_documento: g('rif_documento') || null, rif_data: g('rif_data') || null, rif_commessa: g('rif_commessa') || null,
       modalita_incasso: g('modalita_incasso') || null, spettacolo: g('spettacolo') || null, descrizione: g('descrizione') || null, note: g('note') || null
     };
     if (editId) await fvPatch('fatture_vendita', editId, payload);
@@ -7745,7 +7750,8 @@ async function stampaFatturaVendita(id) {
       righe: [{ n: '1', desc: f.descrizione || f.spettacolo || '', qta: '', prezzo: f.imponibile, sconto: '', tot: f.imponibile, iva: fvNum(f.imponibile) ? (fvNum(f.iva) / fvNum(f.imponibile) * 100).toFixed(0) : '0' }],
       riep: [{ aliq: fvNum(f.imponibile) ? (fvNum(f.iva) / fvNum(f.imponibile) * 100).toFixed(2) : '0', imp: f.imponibile, iva: f.iva }], corr: [], causali: [], pag: { mod: f.modalita_incasso || '', iban: '', scad: f.data_scadenza || '' }, bollo: '' };
   }
-  if (f.bozza) { x.numero = 'BOZZA'; x.data = ''; }
+  if (!x.corr.length && (f.rif_cup || f.rif_cig || f.rif_documento || f.rif_commessa)) x.corr = [{ rifLinea: '0', num: f.rif_documento || '', data: f.rif_data || '', commessa: f.rif_commessa || '', cup: f.rif_cup || '', cig: f.rif_cig || '' }];
+  if (f.bozza && !f.numero.startsWith('BOZZA')) { /* bozza con numero già assegnato: lo mostro */ } else if (f.bozza) { x.numero = 'BOZZA'; x.data = ''; }
   const tipoLbl = { TD01:'Fattura', TD04:'Nota di credito', TD05:'Nota di debito', TD06:'Parcella', TD02:'Acconto/Anticipo su fattura', TD24:'Fattura differita' }[x.tipo] || x.tipo;
   const dt = d => d ? String(d).slice(0,10).split('-').reverse().join('/') : '';
   const num = v => v === '' || v == null ? '' : fvN2(v);
@@ -7809,6 +7815,7 @@ async function elaboraImportVendita(files) {
         const sd = d.sede_cli || {};
         it.dati = {
           bozza: !d.numero || !d.data,
+          ...(() => { const c = (fvLeggiXmlStampa(xml).corr || [])[0] || {}; return { rif_cup: c.cup || null, rif_cig: c.cig || null, rif_documento: c.num || null, rif_data: /^\d{4}-\d{2}-\d{2}$/.test(c.data || '') ? c.data : null, rif_commessa: c.commessa || null }; })(),
           numero: d.numero || ('BOZZA-' + (file.name.replace(/\.(xml|p7m)+$/i, '').replace(/^IT\d+_/i, '').replace(/[^A-Za-z0-9]/g, '') || Date.now())),
           data: d.data || new Date().toISOString().slice(0, 10), tipo_doc: d.tipoDoc || 'TD01', cliente_nome: d.cliente_nome, piva, cf,
           sdi: (xml.match(/<CodiceDestinatario>([^<]*)</) || [])[1] || '', pec: (xml.match(/<PECDestinatario>([^<]*)</) || [])[1] || '',
@@ -7917,8 +7924,9 @@ async function salvaImportVendita() {
       const corpo = {
         cliente_id: cliId, cliente_nome: d.cliente_nome, numero: d.numero, data_fattura: d.data, tipo_doc: d.tipo_doc,
         imponibile: d.imponibile, iva: d.iva, totale: d.totale, data_scadenza: d.scadenza, spettacolo: d.spettacolo || null, descrizione: d.descrizione || null,
-        file_id: fileId, nome_file: nomeFile, bozza: !!d.bozza, file_origine: it.file.name };
-      if (it.promuoviId) await fvPatch('fatture_vendita', it.promuoviId, corpo);
+        file_id: fileId, nome_file: nomeFile, bozza: !!d.bozza, file_origine: it.file.name,
+        rif_cup: d.rif_cup, rif_cig: d.rif_cig, rif_documento: d.rif_documento, rif_data: d.rif_data, rif_commessa: d.rif_commessa };
+      if (it.promuoviId) { ['rif_cup','rif_cig','rif_documento','rif_data','rif_commessa'].forEach(k => { if (corpo[k] == null) delete corpo[k]; }); await fvPatch('fatture_vendita', it.promuoviId, corpo); }
       else {
         const r = await sbFetch('/rest/v1/fatture_vendita', { method: 'POST', prefer: 'return=minimal', body: JSON.stringify(corpo) });
         if (!r.ok) throw new Error(await fvErr(r));
