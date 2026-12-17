@@ -7817,6 +7817,7 @@ function selezionaContabilita(key) {
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div style="font-size:20px;font-weight:700">${ragibEsc(e.nome)}</div><button class="btn-export" onclick="stampaContabilita('${e.key}')">🖨 Stampa / PDF</button></div>
     <div style="font-size:12px;color:var(--text3);margin:2px 0 14px">${e.cliente ? 'Cliente' : ''}${e.cliente && e.forn ? ' e ' : ''}${e.forn ? (e.cliente ? 'fornitore' : 'Fornitore') : ''}${e.piva ? ' · P.IVA ' + ragibEsc(e.piva) : ''}</div>
     ${link}
+    ${ctAnagraficaHtml(e)}
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">${kpi('Da incassare', e.incassare, 'var(--cessato)')}${kpi('Incassato', e.incassato, 'var(--attivo)')}${kpi('Da pagare', e.pagare, 'var(--cessato)')}${kpi('Pagato', e.pagato, 'var(--attivo)')}</div>
     ${e.cliente && e.forn ? `<div style="border:2px solid ${saldo >= 0 ? 'var(--attivo)' : 'var(--cessato)'};border-radius:10px;padding:12px 16px;margin-bottom:22px;font-size:14px"><strong>Saldo netto: ${fvEuro(Math.abs(saldo))}</strong> — ${saldo > 0 ? 'ti deve ancora questa somma (da incassare − da pagare)' : saldo < 0 ? 'gli devi ancora questa somma (da pagare − da incassare)' : 'in pareggio'}</div>` : ''}
     ${e.cliente ? `<div style="font-weight:600;margin:6px 0">Fatture emesse (da incassare / incassate)</div>
@@ -7853,10 +7854,12 @@ function stampaScheda(o) {
   td{padding:4px 5px;border-bottom:1px solid #e3e3e3;vertical-align:top}.r{text-align:right}.ok{color:#15803d;font-weight:600}.no{color:#b91c1c;font-weight:600}.bz{color:#b45309;font-weight:600}
   tr{page-break-inside:avoid}.ft{margin-top:18px;font-size:8px;color:#888;border-top:1px solid #ddd;padding-top:6px}@page{size:A4;margin:0}`;
   const campi = (o.campi || []).filter(c => c[1]);
+  const sezGrid = c => `<div class="grid">${c.map(x => `<div><div class="l">${esc(x[0])}</div><div class="v">${esc(x[1])}</div></div>`).join('')}</div>`;
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(o.titolo)}</title><style>${css}</style></head><body>
   <div class="hd"><img id="lg" src="${RX_LOGO}" alt="RESEXTENSA"><div class="d">RESEXTENSA Ass. Culturale — Bari<br>P.IVA 06024770726<br>Stampato il ${new Date().toLocaleDateString('it-IT')}</div></div>
   <h1>${esc(o.titolo)}</h1><div class="sub">${esc(o.sotto || '')}</div>
   ${campi.length ? `<div class="grid">${campi.map(c => `<div><div class="l">${esc(c[0])}</div><div class="v">${esc(c[1])}</div></div>`).join('')}</div>` : ''}
+  ${(o.sezioni || []).map(z => `<h2>${esc(z.titolo)}</h2>${sezGrid(z.campi)}${z.note ? `<div style="white-space:pre-wrap;margin:-6px 0 12px;color:#555">${esc(z.note)}</div>` : ''}`).join('')}
   ${(o.kpi || []).length ? `<div class="kpi">${o.kpi.map(k => `<div><span class="l">${esc(k[0])}</span><b style="color:${k[2] || '#222'}">${esc(k[1])}</b></div>`).join('')}</div>` : ''}
   ${o.saldo ? `<div class="saldo">${o.saldo}</div>` : ''}
   ${(o.tabelle || []).map(t => `<h2>${esc(t.titolo)}</h2><table><thead><tr>${t.cols.map((c, i) => `<th class="${(t.right || []).includes(i) ? 'r' : ''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.righe.length ? t.righe.map(r => `<tr>${r.map((c, i) => `<td class="${(t.right || []).includes(i) ? 'r' : ''}">${c && c.html != null ? c.html : esc(c)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${t.cols.length}" style="text-align:center;color:#888;padding:10px">Nessuna fattura</td></tr>`}</tbody></table>`).join('')}
@@ -7874,6 +7877,16 @@ const spAcq = f => [f.numero, fvData(f.data_fattura), f.codice_spett || '', fvEu
 const spColV = ['N°', 'Data', 'Spettacolo', 'Totale', 'Scadenza', 'Stato'], spColA = ['N°', 'Data', 'Spettacolo', 'Totale', 'Stato'];
 const ctAcquistiDi = f => fatture.filter(x => ctNome(x.fornitore) === ctNome(f.ragione_sociale)).sort((a, b) => String(b.data_fattura).localeCompare(String(a.data_fattura)));
 const ctTotAcq = l => ({ pagare: l.filter(x => x.stato !== 'PAGATA').reduce((a, x) => a + (parseFloat(x.totale) || 0), 0), pagato: l.filter(x => x.stato === 'PAGATA').reduce((a, x) => a + (parseFloat(x.totale) || 0), 0) });
+
+const ctCampiCliente = c => [['Partita IVA', c.piva], ['Codice fiscale', c.cf], ['Codice SDI', c.codice_sdi], ['PEC', c.pec], ['Email', c.email], ['Telefono', c.telefono], ['Referente', c.referente], ['Indirizzo', c.indirizzo], ['Città', [c.cap, c.citta, c.provincia ? '(' + c.provincia + ')' : ''].filter(Boolean).join(' ')], ['Stato', c.stato], ['Tipo', c.tipo]].filter(x => x[1]);
+const ctCampiForn = f => [['Partita IVA', f.piva], ['Codice fiscale', f.cf_fornitore], ['Categoria', f.categoria], ['Referente', f.referente], ['Telefono', f.telefono], ['Email', f.email], ['PEC', f.pec], ['Indirizzo', f.indirizzo], ['Città', f.citta], ['Stato', f.stato]].filter(x => x[1]);
+function ctAnagraficaHtml(e) {
+  const blocco = (tit, campi, note) => `<div style="flex:1;min-width:280px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px">
+    <div style="font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--text3);font-weight:600;margin-bottom:10px">${tit}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 14px">${campi.map(c => `<div><div style="font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3)">${c[0]}</div><div style="font-size:12px;font-family:'DM Mono',monospace;word-break:break-word">${ragibEsc(c[1])}</div></div>`).join('') || '<span style="color:var(--text3);font-size:12px">Nessun dato</span>'}</div>
+    ${note ? `<div style="margin-top:10px;font-size:11px;color:var(--text2);white-space:pre-wrap">${ragibEsc(note)}</div>` : ''}</div>`;
+  return `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">${e.cliente ? blocco('Dati anagrafici — Cliente', ctCampiCliente(e.cliente), e.cliente.note) : ''}${e.forn ? blocco('Dati anagrafici — Fornitore', ctCampiForn(e.forn), e.forn.note) : ''}</div>`;
+}
 
 function stampaFornitore(id) {
   const f = fornitori.find(x => x.id === id); if (!f) return;
@@ -7896,6 +7909,7 @@ function stampaContabilita(key) {
   const e = (window._ctDati || []).find(x => x.key === key); if (!e) return;
   const saldo = e.incassare - e.pagare, doppio = e.cliente && e.forn;
   stampaScheda({ titolo: e.nome, sotto: `Scheda contabilità · ${e.cliente ? 'Cliente' : ''}${doppio ? ' e ' : ''}${e.forn ? (e.cliente ? 'fornitore' : 'Fornitore') : ''}${e.piva ? ' · P.IVA ' + e.piva : ''}`,
+    sezioni: [...(e.cliente ? [{ titolo: 'Dati anagrafici — Cliente', campi: ctCampiCliente(e.cliente), note: e.cliente.note }] : []), ...(e.forn ? [{ titolo: 'Dati anagrafici — Fornitore', campi: ctCampiForn(e.forn), note: e.forn.note }] : [])],
     kpi: [...(e.cliente ? [['Da incassare', fvEuro(e.incassare), '#b91c1c'], ['Incassato', fvEuro(e.incassato), '#15803d']] : []), ...(e.forn ? [['Da pagare', fvEuro(e.pagare), '#b91c1c'], ['Pagato', fvEuro(e.pagato), '#15803d']] : [])],
     saldo: doppio ? `<b>Saldo netto: ${fvEuro(Math.abs(saldo))}</b> — ${saldo > 0 ? 'ti deve ancora questa somma (da incassare − da pagare)' : saldo < 0 ? 'gli devi ancora questa somma (da pagare − da incassare)' : 'in pareggio'}` : '',
     tabelle: [...(e.cliente ? [{ titolo: 'Fatture emesse (da incassare / incassate)', cols: spColV, right: [3], righe: e.vend.map(spVend) }] : []), ...(e.forn ? [{ titolo: 'Fatture ricevute (da pagare / pagate)', cols: spColA, right: [3], righe: e.acq.map(spAcq) }] : [])] });
