@@ -507,10 +507,13 @@ if (typeof SUPABASE_URL === 'undefined') {
       🛒 Fornitori
     </button>
     <button class="tab-btn" id="tab-fatture" onclick="switchTab('fatture')">
-      🧾 Fatture
+      🧾 Fatture di Acquisto
     </button>
-    <button class="tab-btn" id="tab-sponsor" onclick="switchTab('sponsor')">
-      🤝 Sponsor
+    <button class="tab-btn" id="tab-fatture-vendita" onclick="switchTab('fatture-vendita')">
+      💶 Fatture di Vendita
+    </button>
+    <button class="tab-btn" id="tab-clienti" onclick="switchTab('clienti')">
+      💼 Clienti
     </button>
     <button class="tab-btn" id="tab-modulistica" onclick="switchTab('modulistica')">
       📝 Modulistica
@@ -551,9 +554,13 @@ if (typeof SUPABASE_URL === 'undefined') {
         <span class="home-nav-icon">🛒</span>
         <div><div class="home-nav-label">Fornitori</div><div class="home-nav-sub">Beni e servizi</div></div>
       </button>
-      <button class="home-nav-btn" onclick="switchTab('sponsor')">
-        <span class="home-nav-icon">🤝</span>
-        <div><div class="home-nav-label">Sponsor</div><div class="home-nav-sub">Anagrafiche e contratti</div></div>
+      <button class="home-nav-btn" onclick="switchTab('fatture-vendita')">
+        <span class="home-nav-icon">💶</span>
+        <div><div class="home-nav-label">Fatture di Vendita</div><div class="home-nav-sub">Fatture emesse e incassi</div></div>
+      </button>
+      <button class="home-nav-btn" onclick="switchTab('clienti')">
+        <span class="home-nav-icon">💼</span>
+        <div><div class="home-nav-label">Clienti</div><div class="home-nav-sub">Anagrafiche e storico fatture</div></div>
       </button>
       <button class="home-nav-btn" onclick="switchTab('modulistica')">
         <span class="home-nav-icon">📝</span>
@@ -614,11 +621,18 @@ if (typeof SUPABASE_URL === 'undefined') {
           <div class="home-card-footer" id="hc-fornitori">— fornitori</div>
         </div>
 
-        <div class="home-card" onclick="switchTab('sponsor')">
-          <div class="home-card-icon">🤝</div>
-          <div class="home-card-title">Sponsor</div>
-          <div class="home-card-desc">Rubrica degli sponsor: anagrafica, categoria, referente, contatti e contratti di sponsorizzazione stipulati con RESEXTENSA.</div>
-          <div class="home-card-footer" id="hc-sponsor">— sponsor</div>
+        <div class="home-card" onclick="switchTab('clienti')">
+          <div class="home-card-icon">💼</div>
+          <div class="home-card-title">Clienti</div>
+          <div class="home-card-desc">Anagrafica dei clienti di RESEXTENSA con storico delle fatture emesse, totale fatturato e importi da incassare.</div>
+          <div class="home-card-footer" id="hc-clienti">Apri clienti →</div>
+        </div>
+
+        <div class="home-card" onclick="switchTab('fatture-vendita')">
+          <div class="home-card-icon">💶</div>
+          <div class="home-card-title">Fatture di Vendita</div>
+          <div class="home-card-desc">Fatture emesse da RESEXTENSA: importazione da XML, stato di incasso, scadenze e collegamento ai clienti.</div>
+          <div class="home-card-footer" id="hc-fatture-vendita">Apri fatture di vendita →</div>
         </div>
 
         <div class="home-card" onclick="switchTab('modulistica')">
@@ -1132,42 +1146,61 @@ if (typeof SUPABASE_URL === 'undefined') {
     </div>
   </div>
 
-  <!-- TAB SPONSOR -->
-  <div id="panel-sponsor" style="display:none;height:calc(100vh - 128px);overflow:hidden;flex-direction:column">
+  <!-- TAB FATTURE DI VENDITA -->
+  <div id="panel-fatture-vendita" style="display:none;height:calc(100vh - 128px);overflow:hidden;flex-direction:column">
     <div class="section-stats-bar">
       <div class="header-stats">
-        <div class="stat"><div class="stat-n" id="stat-spons-tot">—</div><div class="stat-l">Sponsor</div></div>
-        <div class="stat"><div class="stat-n" id="stat-spons-attivi" style="color:var(--attivo)">—</div><div class="stat-l">Attivi</div></div>
-        <div class="stat"><div class="stat-n" id="stat-spons-cat">—</div><div class="stat-l">Categorie</div></div>
+        <div class="stat"><div class="stat-n" id="fv-stat-n">—</div><div class="stat-l">Fatture</div></div>
+        <div class="stat"><div class="stat-n" id="fv-stat-inc" style="color:var(--attivo)">—</div><div class="stat-l">Incassate</div></div>
+        <div class="stat"><div class="stat-n" id="fv-stat-da" style="color:var(--cessato)">—</div><div class="stat-l">Da incassare</div></div>
+        <div class="stat"><div class="stat-n" id="fv-stat-imp" style="color:var(--accent)">—</div><div class="stat-l">Tot. imponibile</div></div>
+        <div class="stat"><div class="stat-n" id="fv-stat-daeur" style="color:var(--cessato)">—</div><div class="stat-l">Importo da incassare</div></div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input type="text" class="search-input" id="fvSearch" placeholder="Cerca cliente / n° fattura…" style="width:200px;font-size:11px" oninput="renderFattureVendita()">
+        <select class="search-input" id="fvStatoFilter" style="font-size:11px;padding:5px 8px" onchange="renderFattureVendita()">
+          <option value="">Tutte</option><option value="INCASSATA">Incassate</option><option value="DA INCASSARE">Da incassare</option>
+        </select>
+        <select class="search-input" id="fvAnnoFilter" style="font-size:11px;padding:5px 8px" onchange="renderFattureVendita()"><option value="">Tutti gli anni</option></select>
+        <button class="btn-export" style="font-size:11px;padding:5px 12px" onclick="esportaFattureVenditaCSV()">↓ CSV</button>
+        <button class="btn-new fv-admin" style="font-size:11px;padding:5px 14px" onclick="openFatturaVenditaModal()">+ Nuova</button>
+        <button class="btn-new fv-admin" style="font-size:11px;padding:5px 14px" onclick="document.getElementById('fvXmlInput').click()">↑ Importa XML</button>
+        <input type="file" id="fvXmlInput" multiple accept=".xml,.p7m" style="display:none" onchange="elaboraImportVendita(Array.from(this.files));this.value=''">
+      </div>
+    </div>
+    <div style="flex:1;overflow-y:auto;padding:12px 20px">
+      <table style="width:100%;border-collapse:collapse;font-size:12px">
+        <thead><tr style="background:var(--surface);border-bottom:2px solid var(--border);position:sticky;top:0;z-index:1" id="fvThead"></tr></thead>
+        <tbody id="fvTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB CLIENTI -->
+  <div id="panel-clienti" style="display:none;height:calc(100vh - 128px);overflow:hidden;flex-direction:column">
+    <div class="section-stats-bar">
+      <div class="header-stats">
+        <div class="stat"><div class="stat-n" id="cl-stat-tot">—</div><div class="stat-l">Clienti</div></div>
+        <div class="stat"><div class="stat-n" id="cl-stat-att" style="color:var(--attivo)">—</div><div class="stat-l">Attivi</div></div>
+        <div class="stat"><div class="stat-n" id="cl-stat-fatt" style="color:var(--accent)">—</div><div class="stat-l">Fatturato (imponibile)</div></div>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
-        <button class="btn-export" style="font-size:11px;padding:5px 12px" onclick="esportaSponsorCSV()">↓ CSV</button>
+        <button class="btn-export" style="font-size:11px;padding:5px 12px" onclick="esportaClientiCSV()">↓ CSV</button>
       </div>
     </div>
     <div style="display:flex;flex:1;overflow:hidden">
-      <!-- Sidebar lista sponsor -->
       <div style="width:260px;min-width:260px;border-right:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;flex-shrink:0">
-        <div style="padding:12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;gap:8px;align-items:center">
-            <div class="search-wrap" style="flex:1">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-              <input type="search" class="search-input" id="sponsSearchInput" placeholder="Cerca sponsor…" oninput="renderSponsorList()">
-            </div>
-            <button class="btn-new" id="spons-add-btn" style="font-size:11px;padding:5px 10px;white-space:nowrap" onclick="openSponsorModal()">+ Nuovo</button>
+        <div style="padding:12px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center">
+          <div class="search-wrap" style="flex:1">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <input type="search" class="search-input" id="clSearch" placeholder="Cerca cliente…" oninput="renderClienti()">
           </div>
-          <select class="search-input" id="sponsCatFilter" onchange="renderSponsorList()" style="font-size:11px;padding:5px 8px">
-            <option value="">Tutte le categorie</option>
-          </select>
+          <button class="btn-new fv-admin" style="font-size:11px;padding:5px 10px;white-space:nowrap" onclick="openClienteModal()">+ Nuovo</button>
         </div>
-        <div class="contact-list" id="sponsorList"></div>
+        <div class="contact-list" id="clientiList"></div>
       </div>
-      <!-- Dettaglio sponsor -->
-      <div id="sponsorDetail" style="flex:1;overflow-y:auto;background:var(--bg)">
-        <div class="empty-state">
-          <div class="empty-icon">🤝</div>
-          <div class="empty-title">Seleziona uno sponsor</div>
-          <div class="empty-sub">Oppure crea un nuovo sponsor con il pulsante + Nuovo</div>
-        </div>
+      <div id="clienteDetail" style="flex:1;overflow-y:auto;background:var(--bg)">
+        <div class="empty-state"><div class="empty-icon">👥</div><div class="empty-title">Seleziona un cliente</div><div class="empty-sub">Oppure crea un nuovo cliente con il pulsante + Nuovo</div></div>
       </div>
     </div>
   </div>
@@ -1377,14 +1410,40 @@ if (typeof SUPABASE_URL === 'undefined') {
     </div>
   </div>
 
-  <!-- MODAL SPONSOR -->
-  <div class="modal-overlay" id="sponsorModal">
-    <div class="modal" style="width:640px;max-width:95vw">
-      <div class="modal-title" id="sponsorModalTitle">Nuovo Sponsor</div>
-      <div id="sponsorModalBody" style="display:grid;grid-template-columns:1fr 1fr;gap:12px 20px"></div>
+  <!-- MODAL CLIENTE -->
+  <div class="modal-overlay" id="clienteModal">
+    <div class="modal" style="width:680px;max-width:95vw;max-height:92vh;overflow-y:auto">
+      <div class="modal-title" id="clienteModalTitle">Nuovo Cliente</div>
+      <div id="clienteModalBody" style="display:grid;grid-template-columns:1fr 1fr;gap:12px 20px"></div>
       <div class="modal-actions">
-        <button class="btn-secondary" onclick="closeSponsorModal()">Annulla</button>
-        <button class="btn-new" onclick="salvaSponsor()">Salva</button>
+        <button class="btn-secondary" onclick="closeClienteModal()">Annulla</button>
+        <button class="btn-new" onclick="salvaCliente()">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL FATTURA DI VENDITA -->
+  <div class="modal-overlay" id="fvModal">
+    <div class="modal" style="width:700px;max-width:95vw;max-height:92vh;overflow-y:auto">
+      <div class="modal-title" id="fvModalTitle">Nuova Fattura di Vendita</div>
+      <div id="fvModalBody" style="display:grid;grid-template-columns:1fr 1fr;gap:12px 20px"></div>
+      <datalist id="fvClientiDl"></datalist>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeFvModal()">Annulla</button>
+        <button class="btn-new" onclick="salvaFatturaVendita()">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL IMPORT XML VENDITA -->
+  <div class="modal-overlay" id="fvImportModal">
+    <div class="modal" style="width:1000px;max-width:97vw">
+      <div class="modal-title">↑ Importa fatture di vendita (XML)</div>
+      <div id="fvImportStatus" style="font-size:12px;color:var(--text2);margin-bottom:8px"></div>
+      <div id="fvImportBody" style="max-height:60vh;overflow:auto"></div>
+      <div class="modal-actions">
+        <button class="btn-primary" id="fvImportSave" style="display:none" onclick="salvaImportVendita()">Importa selezionate</button>
+        <button class="btn-secondary" onclick="document.getElementById('fvImportModal').classList.remove('open')">Chiudi</button>
       </div>
     </div>
   </div>
@@ -3936,7 +3995,8 @@ function switchTab(tab) {
   document.getElementById('panel-contratti').style.display = tab==='contratti' ? 'block' : 'none';
   document.getElementById('panel-teatri').style.display = tab==='teatri' ? 'flex' : 'none';
   document.getElementById('panel-fatture').style.display = tab==='fatture' ? 'flex' : 'none';
-  document.getElementById('panel-sponsor').style.display = tab==='sponsor' ? 'flex' : 'none';
+  document.getElementById('panel-fatture-vendita').style.display = tab==='fatture-vendita' ? 'flex' : 'none';
+  document.getElementById('panel-clienti').style.display = tab==='clienti' ? 'flex' : 'none';
   document.getElementById('panel-modulistica').style.display = tab==='modulistica' ? 'flex' : 'none';
   document.getElementById('panel-fornitori').style.display = tab==='fornitori' ? 'flex' : 'none';
   document.getElementById('panel-agibilita').style.display = tab==='agibilita' ? 'flex' : 'none';
@@ -3947,7 +4007,7 @@ function switchTab(tab) {
   if (tab==='contratti') loadVerificaContratti();
   if (tab==='teatri') loadTeatri();
   if (tab==='fatture') loadFatture();
-  if (tab==='sponsor') loadSponsor();
+  if (tab==='fatture-vendita' || tab==='clienti') caricaVendite();
   if (tab==='modulistica') initModulistica();
   if (tab==='fornitori') loadFornitori();
   if (tab==='agibilita') loadAgibilita();
@@ -7451,357 +7511,391 @@ function buildHTMLContrattoScrittura(d) {
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ─── SPONSOR ──────────────────────────────────────────────────────────────────
-// Foglio "Sponsor" — colonne A:N da riga 2
-// A:id  B:ragione_sociale  C:categoria  D:piva  E:cf  F:referente
-// G:telefono  H:email  I:pec  J:indirizzo  K:citta  L:stato  M:spettacolo  N:note
+// ─── CLIENTI & FATTURE DI VENDITA (Supabase) ─────────────────────────────────
+// Tabelle: clienti, fatture_vendita (RLS: solo utenti autorizzati). Importi di note di credito (TD04) salvati in negativo.
+let clienti = [];
+let fattureVendita = [];
+let selectedClienteId = null;
+let _fvImpItems = [];
+let _fvDriveFolderId = null;
 
-const SPONS_SHEET = 'Sponsor';
-const SPONS_RANGE = 'Sponsor!A2:N';
-const DRIVE_SPONSOR_FOLDER = '1DhLR-WBprZaUoeBRYTT69ALywbaND74e'; // stessa cartella contratti o creane una dedicata
+const fvEuro = n => (Number(n) || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+const fvData = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
+const fvNum  = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(n) ? 0 : n; };
+const fvNorm = x => (x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const fvIsAdmin = () => userRole === 'admin';
 
-const SPONS_CATEGORIE = [
-  'Main Sponsor','Gold','Silver','Bronze',
-  'Sponsor Tecnico','Media Partner','Istituzionale','Altro'
-];
-
-let sponsor = [];
-let selectedSponsorId = null;
-
-async function loadSponsor() {
+async function caricaVendite() {
   try {
-    const addBtn = document.getElementById('spons-add-btn');
-    if (addBtn) addBtn.style.display = userRole === 'admin' ? '' : 'none';
-    const r = await sheetsGet(SPONS_RANGE);
-    const rows = r.values || [];
-    sponsor = rows.map(row => ({
-      id:              row[0]  || '',
-      ragione_sociale: row[1]  || '',
-      categoria:       row[2]  || '',
-      piva:            row[3]  || '',
-      cf:              row[4]  || '',
-      referente:       row[5]  || '',
-      telefono:        row[6]  || '',
-      email:           row[7]  || '',
-      pec:             row[8]  || '',
-      indirizzo:       row[9]  || '',
-      citta:           row[10] || '',
-      stato:           row[11] || 'ATTIVO',
-      spettacolo:      row[12] || '',
-      note:            row[13] || '',
-    })).filter(s => s.ragione_sociale);
-    updateSponsorStats();
-    populateSponsorCatFilter();
-    renderSponsorList();
-    document.getElementById('hc-sponsor').textContent = `${sponsor.length} sponsor`;
-  } catch(e) { console.warn('Sponsor non caricati:', e); }
+    const [rc, rf] = await Promise.all([
+      sbFetch('/rest/v1/clienti?select=*&order=ragione_sociale.asc'),
+      sbFetch('/rest/v1/fatture_vendita?select=*&order=data_fattura.desc,numero.desc')
+    ]);
+    if (!rc.ok) throw new Error(await rc.text());
+    if (!rf.ok) throw new Error(await rf.text());
+    clienti = await rc.json();
+    fattureVendita = await rf.json();
+    document.querySelectorAll('.fv-admin').forEach(el => el.style.display = fvIsAdmin() ? '' : 'none');
+    renderClienti();
+    renderFattureVendita();
+    const hc = document.getElementById('hc-clienti'); if (hc) hc.textContent = `${clienti.length} clienti`;
+    const hf = document.getElementById('hc-fatture-vendita'); if (hf) hf.textContent = `${fattureVendita.length} fatture emesse`;
+  } catch (e) { showToast('Errore caricamento clienti/vendite: ' + (e.message || e), 'error'); }
 }
 
-function updateSponsorStats() {
-  const attivi = sponsor.filter(s => s.stato === 'ATTIVO').length;
-  const cats   = new Set(sponsor.map(s => s.categoria).filter(Boolean)).size;
-  document.getElementById('stat-spons-tot').textContent    = sponsor.length;
-  document.getElementById('stat-spons-attivi').textContent = attivi;
-  document.getElementById('stat-spons-cat').textContent    = cats;
+async function fvPatch(tabella, id, payload) {
+  const r = await sbFetch(`/rest/v1/${tabella}?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', prefer: 'return=minimal', body: JSON.stringify(payload) });
+  if (!r.ok) throw new Error(await fvErr(r));
+}
+async function fvErr(r) {
+  const t = await r.text();
+  if (/23505|duplicate/i.test(t)) return /piva/i.test(t) ? 'esiste già un cliente con questa partita IVA' : 'esiste già una fattura con questo numero nello stesso anno';
+  return t;
 }
 
-function populateSponsorCatFilter() {
-  const sel  = document.getElementById('sponsCatFilter');
-  const curr = sel.value;
-  const cats = [...new Set(sponsor.map(s => s.categoria).filter(Boolean))].sort();
-  sel.innerHTML = '<option value="">Tutte le categorie</option>' +
-    cats.map(c => `<option value="${c}" ${curr===c?'selected':''}>${c}</option>`).join('');
-}
-
-function renderSponsorList() {
-  const q   = (document.getElementById('sponsSearchInput')?.value||'').toLowerCase();
-  const cat = document.getElementById('sponsCatFilter')?.value || '';
-  const el  = document.getElementById('sponsorList');
-  let list  = sponsor.filter(s => {
-    const match = !q || [s.ragione_sociale,s.referente,s.email,s.citta].some(v=>v.toLowerCase().includes(q));
-    const catOk = !cat || s.categoria === cat;
-    return match && catOk;
-  });
-  list.sort((a,b) => a.ragione_sociale.localeCompare(b.ragione_sociale,'it'));
-
-  // Badge colore per categoria
-  const catColor = { 'Main Sponsor':'#8a6d3b','Gold':'#f59e0b','Silver':'#6b7280','Bronze':'#b45309','Sponsor Tecnico':'#2563eb','Media Partner':'#7c3aed','Istituzionale':'#059669' };
-
-  el.innerHTML = list.map(s => {
-    const isSel  = s.id === selectedSponsorId;
-    const color  = catColor[s.categoria] || 'var(--accent)';
-    const statoColor = s.stato === 'ATTIVO' ? 'var(--attivo)' : 'var(--cessato)';
-    return `<div class="contact-item${isSel?' selected':''}" onclick="selectSponsor('${s.id}')">
-      <div style="display:flex;align-items:center;gap:8px">
-        <div class="contact-avatar" style="background:${color};color:white;font-size:12px">${(s.ragione_sociale[0]||'?').toUpperCase()}</div>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.ragione_sociale}</div>
-          <div style="font-size:10px;color:${statoColor};font-weight:500">${s.stato} · <span style="color:${color}">${s.categoria||'—'}</span></div>
-        </div>
-      </div>
-    </div>`;
-  }).join('') || '<div style="padding:20px;text-align:center;font-size:12px;color:var(--text3)">Nessuno sponsor trovato</div>';
-}
-
-function selectSponsor(id) {
-  selectedSponsorId = id;
-  renderSponsorList();
-  const s = sponsor.find(x => x.id === id);
-  if (!s) return;
-
-  const statoColor = s.stato === 'ATTIVO' ? 'var(--attivo)' : 'var(--cessato)';
-  const field = (label, val) => val ? `
-    <div>
-      <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--text3);margin-bottom:4px">${label}</div>
-      <div style="font-size:13px;font-family:'DM Mono',monospace;color:var(--text)">${val}</div>
-    </div>` : '';
-
-  document.getElementById('sponsorDetail').innerHTML = `
-    <div style="padding:32px 40px;max-width:760px">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:24px;gap:16px">
-        <div>
-          <div style="font-family:'DM Serif Display',serif;font-size:24px;color:var(--accent)">${s.ragione_sociale}</div>
-          <div style="font-size:12px;margin-top:4px">
-            <span style="color:${statoColor};font-weight:600">${s.stato}</span>
-            ${s.categoria ? ` · <span style="color:var(--accent)">${s.categoria}</span>` : ''}
-            ${s.spettacolo ? ` · <span style="color:var(--text2)">🎭 ${s.spettacolo}</span>` : ''}
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;flex-shrink:0">
-          ${userRole==='admin' ? `
-          <button class="btn-modify" onclick="openSponsorModal(this.dataset.id)" data-id="${s.id}">✎ Modifica</button>
-          <button class="btn-danger" onclick="eliminaSponsor(this.dataset.id)" data-id="${s.id}">✕ Rimuovi</button>` : ''}
-        </div>
-      </div>
-
-      <div style="border-top:1px solid var(--border);padding-top:20px;margin-bottom:20px">
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600;margin-bottom:14px">Dati fiscali</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
-          ${field('Partita IVA', s.piva)}
-          ${field('Codice Fiscale', s.cf)}
-        </div>
-      </div>
-
-      <div style="border-top:1px solid var(--border);padding-top:20px;margin-bottom:20px">
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600;margin-bottom:14px">Referente & Contatti</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
-          ${field('Referente', s.referente)}
-          ${field('Telefono', s.telefono)}
-          ${field('Email', s.email ? `<a href="mailto:${s.email}" style="color:var(--accent)">${s.email}</a>` : '')}
-          ${field('PEC', s.pec ? `<a href="mailto:${s.pec}" style="color:var(--accent)">${s.pec}</a>` : '')}
-        </div>
-      </div>
-
-      <div style="border-top:1px solid var(--border);padding-top:20px;margin-bottom:20px">
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600;margin-bottom:14px">Sede</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
-          ${field('Indirizzo', s.indirizzo)}
-          ${field('Città', s.citta)}
-        </div>
-      </div>
-
-      ${s.note ? `<div style="border-top:1px solid var(--border);padding-top:20px;margin-bottom:20px">
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600;margin-bottom:10px">Note</div>
-        <div style="font-size:13px;color:var(--text2);line-height:1.6;white-space:pre-wrap">${s.note}</div>
-      </div>` : ''}
-
-      <!-- Contratti sponsor -->
-      <div style="border-top:1px solid var(--border);padding-top:20px">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-          <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600">Contratti di sponsorizzazione</div>
-          ${userRole==='admin' ? `<div>
-            <input type="file" id="spons-upload-input-${s.id}" multiple accept=".pdf,.doc,.docx" style="display:none" onchange="uploadContrattiSponsor(this,'${s.id}','${s.ragione_sociale.replace(/'/g,"\\'")}')">
-            <button class="btn-new" style="font-size:11px;padding:5px 12px" onclick="document.getElementById('spons-upload-input-${s.id}').click()">↑ Carica contratto</button>
-          </div>` : ''}
-        </div>
-        <div id="spons-contratti-${s.id}"><span style="color:var(--text3);font-size:12px">🔍 Caricamento…</span></div>
-      </div>
-    </div>`;
-
-  caricaContrattiSponsor(s.id, s.ragione_sociale);
-}
-
-function openSponsorModal(id) {
-  const isEdit = !!id;
-  const s = isEdit ? sponsor.find(x=>x.id===id) : {};
-  document.getElementById('sponsorModalTitle').textContent = isEdit ? `✎ Modifica — ${s.ragione_sociale}` : 'Nuovo Sponsor';
-
-  const inp = (key, label, val, type='text', full=false, opts=null) => `
-    <div style="${full?'grid-column:1/-1':''}">
-      <div class="modal-label">${label}</div>
-      ${opts ? `<select class="edit-input" id="sm_${key}">${opts.map(o=>`<option ${(val||'')==o?'selected':''}>${o}</option>`).join('')}</select>`
-             : `<input class="edit-input" id="sm_${key}" type="${type}" value="${val||''}">`}
-    </div>`;
-
-  document.getElementById('sponsorModalBody').innerHTML =
-    inp('ragione_sociale','Ragione Sociale *', s.ragione_sociale, 'text', true) +
-    inp('categoria','Categoria', s.categoria, 'text', false, ['', ...SPONS_CATEGORIE]) +
-    inp('stato','Stato', s.stato||'ATTIVO', 'text', false, ['ATTIVO','INATTIVO']) +
-    inp('piva','Partita IVA', s.piva) +
-    inp('cf','Codice Fiscale', s.cf) +
-    inp('referente','Referente', s.referente) +
-    inp('telefono','Telefono', s.telefono) +
-    inp('email','Email', s.email, 'email') +
-    inp('pec','PEC', s.pec, 'email') +
-    inp('spettacolo','Spettacolo associato', s.spettacolo) +
-    inp('indirizzo','Indirizzo', s.indirizzo, 'text', true) +
-    inp('citta','Città', s.citta) +
-    inp('note','Note', s.note, 'text', true);
-
-  document.getElementById('sponsorModal').dataset.editId = id || '';
-  document.getElementById('sponsorModal').classList.add('open');
-}
-
-function closeSponsorModal() { document.getElementById('sponsorModal').classList.remove('open'); }
-document.getElementById('sponsorModal').addEventListener('click', e => { if(e.target===e.currentTarget) closeSponsorModal(); });
-
-async function salvaSponsor() {
-  const g = id => document.getElementById('sm_'+id)?.value?.trim()||'';
-  if (!g('ragione_sociale')) { showToast('Inserire la ragione sociale', 'error'); return; }
-  const editId = document.getElementById('sponsorModal').dataset.editId;
-  const isEdit = !!editId;
-
-  const row = [
-    isEdit ? editId : 'SP-'+Date.now(),
-    g('ragione_sociale'), g('categoria'), g('piva'), g('cf'),
-    g('referente'), g('telefono'), g('email'), g('pec'),
-    g('indirizzo'), g('citta'), g('stato')||'ATTIVO', g('spettacolo'), g('note')
-  ];
-
-  checkTokenAndRefresh();
-  if (isEdit) {
-    const idx = sponsor.findIndex(s=>s.id===editId);
-    const sheetRow = idx + 2;
-    await sheetsUpdate(`${SPONS_SHEET}!A${sheetRow}:N${sheetRow}`, [row]);
-    showToast('Sponsor aggiornato', 'success');
-  } else {
-    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(SPONS_SHEET+'!A:N')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer '+accessToken, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ values: [row] })
-    });
-    showToast('Sponsor aggiunto', 'success');
+// ════════════════════ FATTURE DI VENDITA ════════════════════
+function renderFattureVendita() {
+  const q = (document.getElementById('fvSearch')?.value || '').toLowerCase();
+  const st = document.getElementById('fvStatoFilter')?.value || '';
+  const anno = document.getElementById('fvAnnoFilter')?.value || '';
+  // anni disponibili
+  const selA = document.getElementById('fvAnnoFilter');
+  if (selA) {
+    const anni = [...new Set(fattureVendita.map(f => String(f.data_fattura).slice(0, 4)))].sort().reverse();
+    const cur = selA.value;
+    selA.innerHTML = '<option value="">Tutti gli anni</option>' + anni.map(a => `<option ${a === cur ? 'selected' : ''}>${a}</option>`).join('');
   }
-  closeSponsorModal();
-  await loadSponsor();
-  if (isEdit) selectSponsor(editId); else selectSponsor(row[0]);
+  const lista = fattureVendita.filter(f =>
+    (!st || f.stato === st) && (!anno || String(f.data_fattura).startsWith(anno)) &&
+    (!q || (f.cliente_nome || '').toLowerCase().includes(q) || (f.numero || '').toLowerCase().includes(q) || (f.spettacolo || '').toLowerCase().includes(q)));
+
+  const inc = fattureVendita.filter(f => f.stato === 'INCASSATA');
+  const da = fattureVendita.filter(f => f.stato === 'DA INCASSARE');
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  set('fv-stat-n', fattureVendita.length); set('fv-stat-inc', inc.length); set('fv-stat-da', da.length);
+  set('fv-stat-imp', fvEuro(fattureVendita.reduce((a, f) => a + fvNum(f.imponibile), 0)));
+  set('fv-stat-daeur', fvEuro(da.reduce((a, f) => a + fvNum(f.totale), 0)));
+
+  const th = t => `<th style="padding:9px 8px;text-align:${/Imponibile|IVA|Totale/.test(t) ? 'right' : 'left'};font-size:10px;text-transform:uppercase;letter-spacing:0.07em;color:var(--text3)">${t}</th>`;
+  document.getElementById('fvThead').innerHTML = ['Cliente', 'N° Fattura', 'Data', 'Spettacolo', 'Imponibile', 'IVA', 'Totale', 'Scadenza', 'Stato', ''].map(th).join('');
+  const td = 'padding:8px;border-bottom:1px solid var(--border);vertical-align:middle';
+  const oggi = new Date().toISOString().slice(0, 10);
+  document.getElementById('fvTbody').innerHTML = lista.map(f => {
+    const scaduta = f.stato === 'DA INCASSARE' && f.data_scadenza && f.data_scadenza < oggi;
+    const badge = f.stato === 'INCASSATA'
+      ? `<span style="color:var(--attivo);font-weight:600">✔ Incassata</span>${f.data_incasso ? `<div style="font-size:10px;color:var(--text3)">${fvData(f.data_incasso)}</div>` : ''}`
+      : `<span style="color:var(--cessato);font-weight:600">Da incassare</span>`;
+    return `<tr style="cursor:pointer" onclick="openFatturaVenditaModal('${f.id}')">
+      <td style="${td};font-weight:500">${ragibEsc(f.cliente_nome || '')}</td>
+      <td style="${td}">${ragibEsc(f.numero || '')}${f.tipo_doc === 'TD04' ? ' <span style="font-size:10px;color:var(--cessato)">NC</span>' : ''}</td>
+      <td style="${td}">${fvData(f.data_fattura)}</td>
+      <td style="${td}">${ragibEsc(f.spettacolo || '')}</td>
+      <td style="${td};text-align:right">${fvEuro(f.imponibile)}</td>
+      <td style="${td};text-align:right">${fvEuro(f.iva)}</td>
+      <td style="${td};text-align:right;font-weight:600">${fvEuro(f.totale)}</td>
+      <td style="${td};${scaduta ? 'color:var(--cessato);font-weight:600' : ''}">${fvData(f.data_scadenza)}${scaduta ? ' ⚠' : ''}</td>
+      <td style="${td}">${badge}</td>
+      <td style="${td};white-space:nowrap" onclick="event.stopPropagation()">
+        ${f.file_id ? `<button title="Apri XML su Drive" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 7px;font-size:12px" onclick="window.open('https://drive.google.com/file/d/${f.file_id}/view','_blank')">XML</button>` : ''}
+        ${fvIsAdmin() && f.stato === 'DA INCASSARE' ? `<button title="Segna come incassata" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 7px;font-size:12px;color:var(--attivo)" onclick="segnaIncassataFv('${f.id}')">✔</button>` : ''}
+      </td></tr>`;
+  }).join('') || `<tr><td colspan="10" style="padding:30px;text-align:center;color:var(--text3)">Nessuna fattura di vendita${fattureVendita.length ? ' con questi filtri' : ' — usa "Importa XML" o "+ Nuova"'}</td></tr>`;
 }
 
-async function eliminaSponsor(id) {
-  const s = sponsor.find(x=>x.id===id);
-  if (!s || !confirm(`Eliminare definitivamente "${s.ragione_sociale}"?`)) return;
-  const idx = sponsor.findIndex(x=>x.id===id);
-  const sheetRow = idx + 2;
-  checkTokenAndRefresh();
-  await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${SPONS_SHEET}!A${sheetRow}:N${sheetRow}?valueInputOption=RAW`, {
-    method: 'PUT',
-    headers: { Authorization: 'Bearer '+accessToken, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ values: [Array(14).fill('')] })
-  });
-  showToast('Sponsor eliminato', 'success');
-  selectedSponsorId = null;
-  document.getElementById('sponsorDetail').innerHTML = `<div class="empty-state"><div class="empty-icon">🤝</div><div class="empty-title">Seleziona uno sponsor</div></div>`;
-  await loadSponsor();
+function openFatturaVenditaModal(id) {
+  const f = id ? fattureVendita.find(x => x.id === id) : null;
+  const isEdit = !!f; const adm = fvIsAdmin();
+  document.getElementById('fvModalTitle').textContent = isEdit ? `Fattura ${f.numero} — ${f.cliente_nome}` : 'Nuova Fattura di Vendita';
+  document.getElementById('fvClientiDl').innerHTML = clienti.map(c => `<option value="${ragibEsc(c.ragione_sociale)}"></option>`).join('');
+  const v = k => f && f[k] != null ? f[k] : '';
+  const dis = adm ? '' : 'disabled';
+  const inp = (k, label, type = 'text', full = false, extra = '') => `<div style="${full ? 'grid-column:1/-1' : ''}"><div class="modal-label">${label}</div><input class="edit-input" id="fv_${k}" type="${type}" value="${ragibEsc(String(v(k)))}" ${extra} ${dis}></div>`;
+  const sel = (k, label, opts) => `<div><div class="modal-label">${label}</div><select class="edit-input" id="fv_${k}" ${dis}>${opts.map(o => `<option value="${o[0]}" ${String(v(k) || opts[0][0]) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>`;
+  document.getElementById('fvModalBody').innerHTML =
+    inp('cliente_nome', 'Cliente *', 'text', true, 'list="fvClientiDl" autocomplete="off"') +
+    inp('numero', 'N° fattura *') + inp('data_fattura', 'Data fattura *', 'date') +
+    sel('tipo_doc', 'Tipo documento', [['TD01', 'Fattura'], ['TD04', 'Nota di credito'], ['TD05', 'Nota di debito'], ['TD06', 'Parcella']]) +
+    inp('spettacolo', 'Spettacolo / riferimento') +
+    inp('imponibile', 'Imponibile (€)', 'number', false, 'step="0.01" oninput="fvCalcTotale()"') + inp('iva', 'IVA (€)', 'number', false, 'step="0.01" oninput="fvCalcTotale()"') +
+    inp('totale', 'Totale (€)', 'number', false, 'step="0.01"') + inp('data_scadenza', 'Scadenza pagamento', 'date') +
+    sel('stato', 'Stato', [['DA INCASSARE', 'Da incassare'], ['INCASSATA', 'Incassata']]) + inp('data_incasso', 'Data incasso', 'date') +
+    inp('modalita_incasso', 'Modalità di incasso (bonifico, contanti…)', 'text', true) +
+    inp('descrizione', 'Descrizione', 'text', true) + inp('note', 'Note', 'text', true) +
+    (isEdit && adm ? `<div style="grid-column:1/-1"><button class="btn-danger" onclick="eliminaFatturaVendita('${f.id}')">✕ Elimina fattura</button></div>` : '');
+  document.getElementById('fvModal').dataset.editId = id || '';
+  document.getElementById('fvModal').classList.add('open');
 }
-
-// ── Contratti sponsor su Drive ────────────────────────────────────────────────
-async function trovaCreaCartellaSponsor(sponsId) {
-  const nome = `SPONS_${sponsId}`;
-  const q = encodeURIComponent(`'${DRIVE_CONTRATTI_FOLDER}' in parents and mimeType='application/vnd.google-apps.folder' and name='${nome}' and trashed=false`);
-  const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, {
-    headers: { Authorization: 'Bearer '+accessToken }
-  });
-  const d = await r.json();
-  if (d.files?.length) return d.files[0].id;
-  const r2 = await fetch('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer '+accessToken, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: nome, mimeType: 'application/vnd.google-apps.folder', parents: [DRIVE_CONTRATTI_FOLDER] })
-  });
-  return (await r2.json()).id;
+function fvCalcTotale() {
+  const t = document.getElementById('fv_totale'); if (!t) return;
+  t.value = (fvNum(document.getElementById('fv_imponibile').value) + fvNum(document.getElementById('fv_iva').value)).toFixed(2);
 }
+function closeFvModal() { document.getElementById('fvModal').classList.remove('open'); }
+document.getElementById('fvModal').addEventListener('click', e => { if (e.target === e.currentTarget) closeFvModal(); });
 
-async function caricaContrattiSponsor(sponsId, ragioneSociale) {
-  const box = document.getElementById(`spons-contratti-${sponsId}`);
-  if (!box) return;
+async function salvaFatturaVendita() {
+  if (!fvIsAdmin()) { showToast('Solo gli amministratori possono modificare', 'error'); return; }
+  const g = k => (document.getElementById('fv_' + k)?.value || '').trim();
+  if (!g('cliente_nome') || !g('numero') || !g('data_fattura')) { showToast('Cliente, numero e data sono obbligatori', 'error'); return; }
+  const editId = document.getElementById('fvModal').dataset.editId;
   try {
-    const nome = `SPONS_${sponsId}`;
-    const q = encodeURIComponent(`'${DRIVE_CONTRATTI_FOLDER}' in parents and mimeType='application/vnd.google-apps.folder' and name='${nome}' and trashed=false`);
-    const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, {
-      headers: { Authorization: 'Bearer '+accessToken }
-    });
-    const d = await r.json();
-    if (!d.files?.length) { box.innerHTML = '<span style="color:var(--text3);font-size:12px;font-style:italic">Nessun contratto caricato</span>'; return; }
-    const folderId = d.files[0].id;
-    const q2 = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
-    const r2 = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q2}&fields=files(id,name,size,modifiedTime,mimeType)&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=name`, {
-      headers: { Authorization: 'Bearer '+accessToken }
-    });
-    const files = (await r2.json()).files || [];
-    if (!files.length) { box.innerHTML = '<span style="color:var(--text3);font-size:12px;font-style:italic">Nessun contratto caricato</span>'; return; }
-    box.innerHTML = files.map(file => {
-      const size = file.size ? (parseInt(file.size)/1024).toFixed(0)+' KB' : '';
-      const icon = file.mimeType?.includes('pdf') ? '📄' : '📝';
-      const datamod = new Date(file.modifiedTime).toLocaleDateString('it-IT');
-      return `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:6px;margin-bottom:6px">
-        <span style="font-size:16px">${icon}</span>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${file.name}</div>
-          <div style="font-size:10px;color:var(--text3)">${size}${size?' · ':''}${datamod}</div>
-        </div>
-        <div style="display:flex;gap:6px;flex-shrink:0">
-          <a href="https://drive.google.com/file/d/${file.id}/view" target="_blank" class="btn-export" style="font-size:11px;padding:4px 10px;text-decoration:none">👁</a>
-          <button class="btn-export" style="font-size:11px;padding:4px 10px" onclick="downloadDriveFile('${file.id}','${file.name.replace(/'/g,"\\'")}')">↓</button>
-          ${userRole==='admin' ? `<button class="btn-danger" style="font-size:11px;padding:4px 8px" onclick="eliminaContrattoSponsor('${file.id}','${sponsId}','${ragioneSociale.replace(/'/g,"\\'")}')">✕</button>` : ''}
-        </div>
-      </div>`;
-    }).join('');
-  } catch(e) { box.innerHTML = `<span style="color:var(--cessato);font-size:12px">Errore: ${e.message}</span>`; }
-}
-
-async function uploadContrattiSponsor(input, sponsId, ragioneSociale) {
-  const files = Array.from(input.files);
-  if (!files.length) return;
-  const box = document.getElementById(`spons-contratti-${sponsId}`);
-  if (box) box.innerHTML = `<span style="color:var(--text2);font-size:12px">⏳ Caricamento ${files.length} file…</span>`;
-  try {
-    const folderId = await trovaCreaCartellaSponsor(sponsId);
-    checkTokenAndRefresh();
-    for (const file of files) {
-      const form = new FormData();
-      form.append('metadata', new Blob([JSON.stringify({ name: file.name, parents: [folderId] })], { type: 'application/json' }));
-      form.append('file', file);
-      await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true', {
-        method: 'POST', headers: { Authorization: 'Bearer '+accessToken }, body: form
-      });
+    // collega al cliente (per nome); se non esiste propone di crearlo
+    let cli = clienti.find(c => fvNorm(c.ragione_sociale) === fvNorm(g('cliente_nome')));
+    if (!cli && confirm(`Il cliente "${g('cliente_nome')}" non è in anagrafica. Lo creo?`)) {
+      const r = await sbFetch('/rest/v1/clienti', { method: 'POST', prefer: 'return=representation', body: JSON.stringify({ ragione_sociale: g('cliente_nome') }) });
+      if (!r.ok) throw new Error(await fvErr(r));
+      cli = (await r.json())[0];
     }
-    showToast(`${files.length} contratti caricati`, 'success');
-    input.value = '';
-    await caricaContrattiSponsor(sponsId, ragioneSociale);
-  } catch(e) { showToast('Errore upload: '+e.message, 'error'); }
+    const payload = {
+      cliente_id: cli ? cli.id : null, cliente_nome: g('cliente_nome'), numero: g('numero'), data_fattura: g('data_fattura'), tipo_doc: g('tipo_doc') || 'TD01',
+      imponibile: fvNum(g('imponibile')), iva: fvNum(g('iva')), totale: fvNum(g('totale')),
+      stato: g('stato') || 'DA INCASSARE', data_scadenza: g('data_scadenza') || null, data_incasso: g('stato') === 'INCASSATA' ? (g('data_incasso') || new Date().toISOString().slice(0, 10)) : null,
+      modalita_incasso: g('modalita_incasso') || null, spettacolo: g('spettacolo') || null, descrizione: g('descrizione') || null, note: g('note') || null
+    };
+    if (editId) await fvPatch('fatture_vendita', editId, payload);
+    else {
+      const r = await sbFetch('/rest/v1/fatture_vendita', { method: 'POST', prefer: 'return=minimal', body: JSON.stringify(payload) });
+      if (!r.ok) throw new Error(await fvErr(r));
+    }
+    showToast('Fattura salvata', 'success');
+    closeFvModal();
+    await caricaVendite();
+    if (selectedClienteId) selectCliente(selectedClienteId);
+  } catch (e) { showToast('Errore: ' + (e.message || e), 'error'); }
 }
 
-async function eliminaContrattoSponsor(fileId, sponsId, ragioneSociale) {
-  if (!confirm('Eliminare questo contratto?')) return;
-  try {
-    await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?supportsAllDrives=true`, {
-      method: 'DELETE', headers: { Authorization: 'Bearer '+accessToken }
-    });
-    showToast('Contratto eliminato', 'success');
-    await caricaContrattiSponsor(sponsId, ragioneSociale);
-  } catch(e) { showToast('Errore: '+e.message, 'error'); }
+async function segnaIncassataFv(id) {
+  const f = fattureVendita.find(x => x.id === id); if (!f) return;
+  const oggi = new Date().toISOString().slice(0, 10);
+  if (!confirm(`Segnare come incassata la fattura ${f.numero} (${f.cliente_nome}, ${fvEuro(f.totale)}) con data odierna?`)) return;
+  try { await fvPatch('fatture_vendita', id, { stato: 'INCASSATA', data_incasso: oggi }); showToast('Fattura incassata', 'success'); await caricaVendite(); if (selectedClienteId) selectCliente(selectedClienteId); }
+  catch (e) { showToast('Errore: ' + (e.message || e), 'error'); }
+}
+async function eliminaFatturaVendita(id) {
+  const f = fattureVendita.find(x => x.id === id); if (!f) return;
+  if (!confirm(`Eliminare la fattura ${f.numero} di ${f.cliente_nome}? L'operazione non è reversibile (l'eventuale XML su Drive resta).`)) return;
+  const r = await sbFetch(`/rest/v1/fatture_vendita?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+  if (!r.ok) { showToast('Errore: ' + await r.text(), 'error'); return; }
+  showToast('Fattura eliminata', 'success'); closeFvModal(); await caricaVendite(); if (selectedClienteId) selectCliente(selectedClienteId);
 }
 
-function esportaSponsorCSV() {
-  const cols = ['ID','Ragione Sociale','Categoria','P.IVA','C.F.','Referente','Telefono','Email','PEC','Indirizzo','Città','Stato','Spettacolo','Note'];
-  const rows = sponsor.map(s=>[s.id,s.ragione_sociale,s.categoria,s.piva,s.cf,s.referente,s.telefono,s.email,s.pec,s.indirizzo,s.citta,s.stato,s.spettacolo,s.note].map(v=>`"${(v||'').replace(/"/g,'""')}"`));
-  const csv = [cols,...rows].map(r=>r.join(',')).join('\n');
+function esportaFattureVenditaCSV() {
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const cols = ['Cliente', 'N° fattura', 'Data', 'Tipo', 'Spettacolo', 'Imponibile', 'IVA', 'Totale', 'Scadenza', 'Stato', 'Data incasso', 'Modalità incasso', 'Note'];
+  const rows = fattureVendita.map(f => [f.cliente_nome, f.numero, fvData(f.data_fattura), f.tipo_doc, f.spettacolo, fvNum(f.imponibile).toFixed(2).replace('.', ','), fvNum(f.iva).toFixed(2).replace('.', ','), fvNum(f.totale).toFixed(2).replace('.', ','), fvData(f.data_scadenza), f.stato, fvData(f.data_incasso), f.modalita_incasso, f.note]);
+  fvDownloadCsv([cols, ...rows].map(r => r.map(q).join(';')).join('\n'), 'Fatture_Vendita');
+}
+function fvDownloadCsv(csv, nome) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
-  a.download = `Sponsor_${new Date().toISOString().slice(0,10)}.csv`;
-  a.click();
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `${nome}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 }
-// ─────────────────────────────────────────────────────────────────────────────
+
+// ── Import XML fatture di vendita ────────────────────────────────────────────
+async function elaboraImportVendita(files) {
+  if (!fvIsAdmin()) { showToast('Solo gli amministratori possono importare', 'error'); return; }
+  const xmls = files.filter(f => /\.(xml|p7m)$/i.test(f.name));
+  if (!xmls.length) { showToast('Seleziona file XML (FatturaPA)', 'error'); return; }
+  const st = document.getElementById('fvImportStatus'), body = document.getElementById('fvImportBody');
+  body.innerHTML = ''; document.getElementById('fvImportSave').style.display = 'none';
+  st.textContent = '🔍 Lettura XML in corso…';
+  document.getElementById('fvImportModal').classList.add('open');
+  _fvImpItems = [];
+  const anno = d => String(d).slice(0, 4);
+  for (const file of xmls) {
+    const it = { file, ok: false, motivo: '' };
+    try {
+      const xml = estraiXmlFattura(await file.text());
+      const d = parseFatturaXML(xml);
+      if (!d.fornitore.startsWith('⚠')) { it.motivo = 'È una fattura di acquisto (cedente diverso da RESEXTENSA): va in Fatture di Acquisto'; }
+      else {
+        const nc = d.tipoDoc === 'TD04' ? -1 : 1;
+        const piva = /^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(d.cliente_piva || '') ? '' : (d.cliente_piva || '');
+        const cf = d.cliente_cf || (piva ? '' : d.cliente_piva) || '';
+        const sd = d.sede_cli || {};
+        it.dati = {
+          numero: d.numero, data: d.data, tipo_doc: d.tipoDoc || 'TD01', cliente_nome: d.cliente_nome, piva, cf,
+          sdi: (xml.match(/<CodiceDestinatario>([^<]*)</) || [])[1] || '', pec: (xml.match(/<PECDestinatario>([^<]*)</) || [])[1] || '',
+          indirizzo: sd.indirizzo || '', cap: sd.cap || '', citta: sd.comune || '', provincia: sd.provincia || '',
+          imponibile: nc * fvNum(d.imponibile), iva: nc * fvNum(d.iva), totale: nc * fvNum(d.totale),
+          scadenza: /^\d{4}-\d{2}-\d{2}$/.test(d.scadenza || '') ? d.scadenza : null, spettacolo: d.codice_spett || '',
+          descrizione: (d.righe && d.righe[0] && (d.righe[0].descrizione || d.righe[0].desc)) || ''
+        };
+        const dup = fattureVendita.find(f => fvNorm(f.numero) === fvNorm(d.numero) && anno(f.data_fattura) === anno(d.data));
+        const cli = clienti.find(c => (it.dati.piva && fvNorm(c.piva) === fvNorm(it.dati.piva)) || (it.dati.cf && fvNorm(c.cf) === fvNorm(it.dati.cf)) || fvNorm(c.ragione_sociale) === fvNorm(it.dati.cliente_nome));
+        it.cliId = cli ? cli.id : null; it.cliNuovo = !cli;
+        if (dup) it.motivo = 'Già presente in archivio'; else it.ok = true;
+        it.sel = it.ok;
+      }
+    } catch (e) { it.motivo = 'Errore lettura: ' + (e.message || e); }
+    _fvImpItems.push(it);
+  }
+  renderImportVendita();
+}
+function renderImportVendita() {
+  const st = document.getElementById('fvImportStatus'), body = document.getElementById('fvImportBody');
+  const ok = _fvImpItems.filter(i => i.ok), no = _fvImpItems.filter(i => !i.ok);
+  const nCli = new Set(ok.filter(i => i.cliNuovo).map(i => fvNorm(i.dati.piva || i.dati.cf || i.dati.cliente_nome))).size;
+  st.innerHTML = `<strong>${ok.length}</strong> fatture importabili · ${nCli} nuovi clienti verranno creati · <span style="color:var(--cessato)">${no.length} non importabili</span>`;
+  const th = 'padding:5px 8px;text-align:left;font-size:10px;text-transform:uppercase;color:var(--text3);border-bottom:2px solid var(--border)';
+  const td = 'padding:5px 8px;border-bottom:1px solid var(--border);font-size:11px';
+  body.innerHTML = `<table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th}"></th><th style="${th}">Cliente</th><th style="${th}">N°</th><th style="${th}">Data</th><th style="${th};text-align:right">Imponibile</th><th style="${th};text-align:right">Totale</th><th style="${th}">Scadenza</th><th style="${th}">Esito</th></tr></thead><tbody>
+    ${_fvImpItems.map((i, n) => i.dati ? `<tr style="${i.ok ? '' : 'opacity:.55'}"><td style="${td}"><input type="checkbox" ${i.ok ? 'checked' : 'disabled'} onchange="_fvImpItems[${n}].sel=this.checked"></td>
+      <td style="${td}">${ragibEsc(i.dati.cliente_nome)}<div style="font-size:10px;color:var(--text3)">${ragibEsc(i.dati.piva || i.dati.cf)}</div></td><td style="${td}">${ragibEsc(i.dati.numero)}${i.dati.tipo_doc === 'TD04' ? ' (NC)' : ''}</td><td style="${td}">${fvData(i.dati.data)}</td>
+      <td style="${td};text-align:right">${fvEuro(i.dati.imponibile)}</td><td style="${td};text-align:right">${fvEuro(i.dati.totale)}</td><td style="${td}">${fvData(i.dati.scadenza)}</td>
+      <td style="${td}">${i.ok ? (i.cliNuovo ? '<span style="color:var(--accent)">nuovo cliente</span>' : 'cliente esistente') : ragibEsc(i.motivo)}</td></tr>`
+      : `<tr style="opacity:.7"><td style="${td}">—</td><td style="${td}" colspan="6">${ragibEsc(i.file.name)}</td><td style="${td};color:var(--cessato)">${ragibEsc(i.motivo)}</td></tr>`).join('')}
+    </tbody></table>`;
+  document.getElementById('fvImportSave').style.display = ok.length ? '' : 'none';
+}
+async function fvCartellaDrive() {
+  if (_fvDriveFolderId) return _fvDriveFolderId;
+  checkTokenAndRefresh();
+  const nome = 'Fatture di Vendita';
+  const q = encodeURIComponent(`'${DRIVE_FATTURE_FOLDER}' in parents and mimeType='application/vnd.google-apps.folder' and name='${nome}' and trashed=false`);
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, { headers: { Authorization: 'Bearer ' + accessToken } });
+  const d = await r.json();
+  if (d.files && d.files.length) return (_fvDriveFolderId = d.files[0].id);
+  const r2 = await fetch('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: nome, mimeType: 'application/vnd.google-apps.folder', parents: [DRIVE_FATTURE_FOLDER] })
+  });
+  if (!r2.ok) throw new Error('impossibile creare la cartella Drive');
+  return (_fvDriveFolderId = (await r2.json()).id);
+}
+async function salvaImportVendita() {
+  const sel = _fvImpItems.filter(i => i.ok && i.sel);
+  if (!sel.length) { showToast('Nessuna fattura selezionata', 'error'); return; }
+  if (!confirm(`Importare ${sel.length} fatture di vendita?`)) return;
+  const st = document.getElementById('fvImportStatus');
+  let ok = 0, err = 0, primo = '', folder = null;
+  try { folder = await fvCartellaDrive(); } catch (e) { folder = null; }
+  const cache = new Map();
+  for (const it of sel) {
+    try {
+      const d = it.dati;
+      let cliId = it.cliId;
+      if (!cliId) {
+        const k = fvNorm(d.piva || d.cf || d.cliente_nome);
+        if (cache.has(k)) cliId = cache.get(k);
+        else {
+          const r = await sbFetch('/rest/v1/clienti', { method: 'POST', prefer: 'return=representation', body: JSON.stringify({
+            ragione_sociale: d.cliente_nome, tipo: d.piva ? 'AZIENDA' : 'PRIVATO', piva: d.piva || null, cf: d.cf || null, codice_sdi: d.sdi || null, pec: d.pec || null,
+            indirizzo: d.indirizzo || null, cap: d.cap || null, citta: d.citta || null, provincia: d.provincia || null }) });
+          if (!r.ok) throw new Error(await fvErr(r));
+          cliId = (await r.json())[0].id; cache.set(k, cliId);
+        }
+      }
+      let fileId = null, nomeFile = null;
+      if (folder) {
+        nomeFile = `VEND_${fvNorm(d.cliente_nome).slice(0, 30)}_${fvNorm(d.numero)}${/\.p7m$/i.test(it.file.name) ? '.xml.p7m' : '.xml'}`;
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify({ name: nomeFile, parents: [folder] })], { type: 'application/json' }));
+        form.append('file', new File([it.file], nomeFile, { type: it.file.type }));
+        checkTokenAndRefresh();
+        const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true', { method: 'POST', headers: { Authorization: 'Bearer ' + accessToken }, body: form });
+        if (r.ok) fileId = (await r.json()).id;
+      }
+      const r = await sbFetch('/rest/v1/fatture_vendita', { method: 'POST', prefer: 'return=minimal', body: JSON.stringify({
+        cliente_id: cliId, cliente_nome: d.cliente_nome, numero: d.numero, data_fattura: d.data, tipo_doc: d.tipo_doc,
+        imponibile: d.imponibile, iva: d.iva, totale: d.totale, data_scadenza: d.scadenza, spettacolo: d.spettacolo || null, descrizione: d.descrizione || null,
+        file_id: fileId, nome_file: nomeFile }) });
+      if (!r.ok) throw new Error(await fvErr(r));
+      ok++;
+    } catch (e) { err++; if (!primo) primo = e.message || String(e); }
+    st.textContent = `⏳ Importazione ${ok + err}/${sel.length}…`;
+  }
+  showToast(`${ok} fatture importate${err ? `, ${err} errori: ${primo}` : ''}`, err ? 'error' : 'success');
+  if (!err) document.getElementById('fvImportModal').classList.remove('open'); else st.innerHTML = `<span style="color:var(--cessato)">${ok} importate, ${err} errori: ${ragibEsc(primo)}</span>`;
+  await caricaVendite();
+}
+
+// ════════════════════ CLIENTI ════════════════════
+function renderClienti() {
+  const q = (document.getElementById('clSearch')?.value || '').toLowerCase();
+  const el = document.getElementById('clientiList'); if (!el) return;
+  const conteggi = {}; fattureVendita.forEach(f => { if (f.cliente_id) conteggi[f.cliente_id] = (conteggi[f.cliente_id] || 0) + 1; });
+  const lista = clienti.filter(c => !q || (c.ragione_sociale || '').toLowerCase().includes(q) || (c.piva || '').includes(q) || (c.cf || '').toLowerCase().includes(q));
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  set('cl-stat-tot', clienti.length); set('cl-stat-att', clienti.filter(c => c.stato === 'ATTIVO').length);
+  set('cl-stat-fatt', fvEuro(fattureVendita.reduce((a, f) => a + fvNum(f.imponibile), 0)));
+  el.innerHTML = lista.map(c => `<div class="contact-item${c.id === selectedClienteId ? ' selected' : ''}" onclick="selectCliente('${c.id}')">
+      <div style="min-width:0"><div class="contact-name" style="${c.stato === 'INATTIVO' ? 'opacity:.55' : ''}">${ragibEsc(c.ragione_sociale)}</div>
+      <div style="font-size:10px;color:var(--text3)">${ragibEsc([c.citta, c.tipo !== 'AZIENDA' ? c.tipo : ''].filter(Boolean).join(' · '))}${conteggi[c.id] ? ` · ${conteggi[c.id]} fatt.` : ''}</div></div></div>`).join('')
+    || '<div style="padding:20px;text-align:center;font-size:12px;color:var(--text3)">Nessun cliente trovato</div>';
+  if (selectedClienteId && !clienti.some(c => c.id === selectedClienteId)) selectedClienteId = null;
+}
+function selectCliente(id) {
+  selectedClienteId = id; renderClienti();
+  const c = clienti.find(x => x.id === id); if (!c) return;
+  const fatt = fattureVendita.filter(f => f.cliente_id === id);
+  const tot = fatt.reduce((a, f) => a + fvNum(f.totale), 0), imp = fatt.reduce((a, f) => a + fvNum(f.imponibile), 0);
+  const inc = fatt.filter(f => f.stato === 'INCASSATA').reduce((a, f) => a + fvNum(f.totale), 0);
+  const campo = (l, v) => `<div><div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3)">${l}</div><div style="font-size:13px;margin-top:2px">${ragibEsc(v || '—')}</div></div>`;
+  const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px';
+  document.getElementById('clienteDetail').innerHTML = `<div style="padding:24px 28px;max-width:900px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:18px">
+      <div><div style="font-size:20px;font-weight:700">${ragibEsc(c.ragione_sociale)}</div><div style="font-size:12px;color:var(--text3)">${ragibEsc(c.tipo)} · ${ragibEsc(c.stato)}</div></div>
+      ${fvIsAdmin() ? `<div style="display:flex;gap:8px"><button class="btn-modify" onclick="openClienteModal('${c.id}')">✎ Modifica</button><button class="btn-danger" onclick="eliminaCliente('${c.id}')">✕ Elimina</button></div>` : ''}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:22px">
+      ${campo('Partita IVA', c.piva)}${campo('Codice fiscale', c.cf)}${campo('Codice SDI', c.codice_sdi)}
+      ${campo('PEC', c.pec)}${campo('Email', c.email)}${campo('Telefono', c.telefono)}
+      ${campo('Referente', c.referente)}${campo('Indirizzo', c.indirizzo)}${campo('Città', [c.cap, c.citta, c.provincia ? '(' + c.provincia + ')' : ''].filter(Boolean).join(' '))}
+      <div style="grid-column:1/-1">${campo('Note', c.note)}</div>
+    </div>
+    <div style="display:flex;gap:24px;margin-bottom:10px;font-size:12px"><div><span style="color:var(--text3)">Fatture</span> <strong>${fatt.length}</strong></div><div><span style="color:var(--text3)">Imponibile</span> <strong>${fvEuro(imp)}</strong></div><div><span style="color:var(--text3)">Totale</span> <strong>${fvEuro(tot)}</strong></div><div><span style="color:var(--text3)">Incassato</span> <strong style="color:var(--attivo)">${fvEuro(inc)}</strong></div><div><span style="color:var(--text3)">Da incassare</span> <strong style="color:var(--cessato)">${fvEuro(tot - inc)}</strong></div></div>
+    <table style="border-collapse:collapse;width:100%"><thead><tr style="border-bottom:2px solid var(--border);font-size:10px;text-transform:uppercase;color:var(--text3)"><th style="padding:6px 8px;text-align:left">N°</th><th style="padding:6px 8px;text-align:left">Data</th><th style="padding:6px 8px;text-align:left">Spettacolo</th><th style="padding:6px 8px;text-align:right">Totale</th><th style="padding:6px 8px;text-align:left">Stato</th></tr></thead><tbody>
+    ${fatt.map(f => `<tr style="cursor:pointer" onclick="openFatturaVenditaModal('${f.id}')"><td style="${td}">${ragibEsc(f.numero)}</td><td style="${td}">${fvData(f.data_fattura)}</td><td style="${td}">${ragibEsc(f.spettacolo || '')}</td><td style="${td};text-align:right">${fvEuro(f.totale)}</td><td style="${td}">${f.stato === 'INCASSATA' ? '<span style="color:var(--attivo)">✔ Incassata</span>' : '<span style="color:var(--cessato)">Da incassare</span>'}</td></tr>`).join('')
+      || `<tr><td colspan="5" style="padding:18px;text-align:center;color:var(--text3);font-size:12px">Nessuna fattura emessa a questo cliente</td></tr>`}
+    </tbody></table></div>`;
+}
+
+const CL_CAMPI = [['ragione_sociale', 'Ragione sociale *', 'text', true], ['tipo', 'Tipo', 'sel', false, ['AZIENDA', 'ENTE PUBBLICO', 'PRIVATO']], ['stato', 'Stato', 'sel', false, ['ATTIVO', 'INATTIVO']],
+  ['piva', 'Partita IVA'], ['cf', 'Codice fiscale'], ['codice_sdi', 'Codice SDI'], ['pec', 'PEC'], ['email', 'Email'], ['telefono', 'Telefono'], ['referente', 'Referente'],
+  ['indirizzo', 'Indirizzo', 'text', true], ['cap', 'CAP'], ['citta', 'Città'], ['provincia', 'Provincia'], ['note', 'Note', 'text', true]];
+function openClienteModal(id) {
+  if (!fvIsAdmin()) return;
+  const c = id ? clienti.find(x => x.id === id) : {};
+  document.getElementById('clienteModalTitle').textContent = id ? `✎ Modifica — ${c.ragione_sociale}` : 'Nuovo Cliente';
+  document.getElementById('clienteModalBody').innerHTML = CL_CAMPI.map(([k, l, t, full, opts]) => t === 'sel'
+    ? `<div><div class="modal-label">${l}</div><select class="edit-input" id="cl_${k}">${opts.map(o => `<option ${(c[k] || opts[0]) === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`
+    : `<div style="${full ? 'grid-column:1/-1' : ''}"><div class="modal-label">${l}</div><input class="edit-input" id="cl_${k}" value="${ragibEsc(c[k] || '')}"></div>`).join('');
+  document.getElementById('clienteModal').dataset.editId = id || '';
+  document.getElementById('clienteModal').classList.add('open');
+}
+function closeClienteModal() { document.getElementById('clienteModal').classList.remove('open'); }
+document.getElementById('clienteModal').addEventListener('click', e => { if (e.target === e.currentTarget) closeClienteModal(); });
+async function salvaCliente() {
+  if (!fvIsAdmin()) return;
+  const g = k => (document.getElementById('cl_' + k)?.value || '').trim();
+  if (!g('ragione_sociale')) { showToast('Inserire la ragione sociale', 'error'); return; }
+  const payload = {}; CL_CAMPI.forEach(([k]) => { payload[k] = g(k) || null; });
+  payload.tipo = g('tipo') || 'AZIENDA'; payload.stato = g('stato') || 'ATTIVO';
+  const editId = document.getElementById('clienteModal').dataset.editId;
+  try {
+    if (editId) await fvPatch('clienti', editId, payload);
+    else { const r = await sbFetch('/rest/v1/clienti', { method: 'POST', prefer: 'return=minimal', body: JSON.stringify(payload) }); if (!r.ok) throw new Error(await fvErr(r)); }
+    showToast('Cliente salvato', 'success'); closeClienteModal(); await caricaVendite();
+    if (editId) selectCliente(editId);
+  } catch (e) { showToast('Errore: ' + (e.message || e), 'error'); }
+}
+async function eliminaCliente(id) {
+  const c = clienti.find(x => x.id === id); if (!c) return;
+  const n = fattureVendita.filter(f => f.cliente_id === id).length;
+  if (!confirm(`Eliminare il cliente "${c.ragione_sociale}"?${n ? `\nLe ${n} fatture collegate restano in archivio (con il nome cliente) ma non saranno più collegate alla scheda.` : ''}`)) return;
+  const r = await sbFetch(`/rest/v1/clienti?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+  if (!r.ok) { showToast('Errore: ' + await r.text(), 'error'); return; }
+  showToast('Cliente eliminato', 'success'); selectedClienteId = null;
+  document.getElementById('clienteDetail').innerHTML = '<div class="empty-state"><div class="empty-icon">👥</div><div class="empty-title">Seleziona un cliente</div></div>';
+  await caricaVendite();
+}
+function esportaClientiCSV() {
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const cols = ['Ragione sociale', 'Tipo', 'Stato', 'P.IVA', 'C.F.', 'Codice SDI', 'PEC', 'Email', 'Telefono', 'Referente', 'Indirizzo', 'CAP', 'Città', 'Provincia', 'Note'];
+  const rows = clienti.map(c => [c.ragione_sociale, c.tipo, c.stato, c.piva, c.cf, c.codice_sdi, c.pec, c.email, c.telefono, c.referente, c.indirizzo, c.cap, c.citta, c.provincia, c.note]);
+  fvDownloadCsv([cols, ...rows].map(r => r.map(q).join(';')).join('\n'), 'Clienti');
+}
+// ───────────────────────────────────────
 
 // ─── FATTURE D'ACQUISTO ────────────────────────────────────────────────────────
 // Foglio "Fatture2026" — colonne A:N da riga 2
