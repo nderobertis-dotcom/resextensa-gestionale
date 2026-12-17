@@ -7642,6 +7642,7 @@ function renderFattureVendita() {
       <td style="${td};white-space:nowrap" onclick="event.stopPropagation()">
         <button title="Stampa / PDF" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 7px;font-size:12px" onclick="stampaFatturaVendita('${f.id}')">🖨</button>
         ${f.file_id ? `<button title="Apri XML su Drive" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 7px;font-size:12px" onclick="window.open('https://drive.google.com/file/d/${f.file_id}/view','_blank')">XML</button>` : ''}
+        ${fvIsAdmin() && !f.bozza && f.stato === 'DA INCASSARE' && cmpPossibile('vendita', f) ? `<button title="Compensa con note di credito" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 7px;font-size:12px" onclick="apriCompensazione('vendita','${f.id}')">⚖</button>` : ''}
         ${fvIsAdmin() && !f.bozza && f.stato === 'DA INCASSARE' ? `<button title="Segna come incassata" style="background:none;border:1px solid var(--border);border-radius:5px;cursor:pointer;padding:2px 7px;font-size:12px;color:var(--attivo)" onclick="segnaIncassataFv('${f.id}')">✔</button>` : ''}
       </td></tr>`;
   }).join('') || `<tr><td colspan="10" style="padding:30px;text-align:center;color:var(--text3)">Nessuna fattura di vendita${fattureVendita.length ? ' con questi filtri' : ' — usa "Importa XML" o "+ Nuova"'}</td></tr>`;
@@ -7817,7 +7818,7 @@ function selezionaContabilita(key) {
       : `<div style="font-size:11px;margin-bottom:14px;color:var(--text3)">È anche un fornitore? <select id="ctForn" class="edit-input" style="font-size:11px;max-width:260px;display:inline-block"><option value="">— scegli fornitore —</option>${fornitori.map(f => `<option value="${f.id}">${ragibEsc(f.ragione_sociale)}</option>`).join('')}</select> <button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctCollega('${e.cliente.id}')">🔗 Collega</button></div>`;
   }
   document.getElementById('contabilitaDetail').innerHTML = `<div style="padding:24px 28px;max-width:1000px">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div style="font-size:20px;font-weight:700">${ragibEsc(e.nome)}</div><button class="btn-export" onclick="stampaContabilita('${e.key}')">🖨 Stampa / PDF</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div style="font-size:20px;font-weight:700">${ragibEsc(e.nome)}</div><div style="display:flex;gap:8px">${(() => { const v = e.vend.find(f => !f.bozza && f.stato === 'DA INCASSARE' && cmpPossibile('vendita', f)), a = e.acq.find(f => f.stato !== 'PAGATA' && cmpPossibile('acquisto', f)); return (adm && v ? `<button class="btn-export" onclick="apriCompensazione('vendita','${v.id}')">⚖ Compensa NC (vendite)</button>` : '') + (a ? `<button class="btn-export" onclick="apriCompensazione('acquisto','${a.id}')">⚖ Compensa NC (acquisti)</button>` : ''); })()}<button class="btn-export" onclick="stampaContabilita('${e.key}')">🖨 Stampa / PDF</button></div></div>
     <div style="font-size:12px;color:var(--text3);margin:2px 0 14px">${e.cliente ? 'Cliente' : ''}${e.cliente && e.forn ? ' e ' : ''}${e.forn ? (e.cliente ? 'fornitore' : 'Fornitore') : ''}${e.piva ? ' · P.IVA ' + ragibEsc(e.piva) : ''}</div>
     ${link}
     ${ctAnagraficaHtml(e)}
@@ -7916,6 +7917,69 @@ function stampaContabilita(key) {
     kpi: [...(e.cliente ? [['Da incassare', fvEuro(e.incassare), '#b91c1c'], ['Incassato', fvEuro(e.incassato), '#15803d']] : []), ...(e.forn ? [['Da pagare', fvEuro(e.pagare), '#b91c1c'], ['Pagato', fvEuro(e.pagato), '#15803d']] : [])],
     saldo: doppio ? `<b>Saldo netto: ${fvEuro(Math.abs(saldo))}</b> — ${saldo > 0 ? 'ti deve ancora questa somma (da incassare − da pagare)' : saldo < 0 ? 'gli devi ancora questa somma (da pagare − da incassare)' : 'in pareggio'}` : '',
     tabelle: [...(e.cliente ? [{ titolo: 'Fatture emesse (da incassare / incassate)', cols: spColV, right: [3], righe: e.vend.map(spVend) }] : []), ...(e.forn ? [{ titolo: 'Fatture ricevute (da pagare / pagate)', cols: spColA, right: [3], righe: e.acq.map(spAcq) }] : [])] });
+}
+
+// ── Compensazione note di credito (chiude fatture e NC con importo opposto) ─────────────
+function cmpDocs(tipo, ref) {
+  // ref = fattura di riferimento; restituisce i documenti APERTI della stessa controparte
+  if (tipo === 'vendita') {
+    return fattureVendita.filter(f => !f.bozza && f.stato === 'DA INCASSARE' && (ref.cliente_id ? f.cliente_id === ref.cliente_id : fvNorm(f.cliente_nome) === fvNorm(ref.cliente_nome)))
+      .map(f => ({ id: f.id, num: f.numero, data: f.data_fattura, imp: f.tipo_doc === 'TD04' ? -Math.abs(fvInc(f)) : fvInc(f) }));
+  }
+  return fatture.filter(f => f.stato !== 'PAGATA' && ctNome(f.fornitore) === ctNome(ref.fornitore))
+    .map(f => ({ id: f.id, num: f.numero, data: f.data_fattura, imp: parseFloat(f.totale) || 0 }));
+}
+const cmpPossibile = (tipo, ref) => { const d = cmpDocs(tipo, ref); return d.some(x => x.imp < 0) && d.some(x => x.imp > 0); };
+let _cmp = null;
+function apriCompensazione(tipo, id) {
+  const ref = tipo === 'vendita' ? fattureVendita.find(x => x.id === id) : fatture.find(x => x.id === id); if (!ref) return;
+  if (tipo === 'vendita' && !fvIsAdmin()) { showToast('Solo gli amministratori possono registrare incassi', 'error'); return; }
+  const docs = cmpDocs(tipo, ref).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+  if (!(docs.some(x => x.imp < 0) && docs.some(x => x.imp > 0))) { showToast('Per questa controparte non ci sono insieme fatture e note di credito aperte', 'error'); return; }
+  const cur = docs.find(x => x.id === id), sel = new Set([id]);
+  const opp = docs.filter(x => x.id !== id && Math.abs(x.imp + cur.imp) < 0.005)[0];
+  if (opp) sel.add(opp.id); else if (cur.imp > 0) docs.filter(x => x.imp < 0).forEach(x => sel.add(x.id));
+  _cmp = { tipo, docs, sel, nome: tipo === 'vendita' ? ref.cliente_nome : ref.fornitore };
+  let m = document.getElementById('cmpModal');
+  if (!m) { m = document.createElement('div'); m.id = 'cmpModal'; m.className = 'modal-overlay'; m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); }); document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal" style="width:620px;max-width:95vw;max-height:92vh;overflow-y:auto">
+    <div class="modal-title">⚖ Compensa note di credito — ${ragibEsc(_cmp.nome)}</div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:10px">Seleziona le fatture e le note di credito che si annullano a vicenda: verranno chiuse come ${tipo === 'vendita' ? 'incassate' : 'pagate'} con la dicitura "Compensazione".</div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="font-size:10px;text-transform:uppercase;color:var(--text3);border-bottom:2px solid var(--border)"><th></th><th style="text-align:left;padding:6px">Documento</th><th style="text-align:left;padding:6px">Data</th><th style="text-align:right;padding:6px">Importo${tipo === 'vendita' ? ' (incassabile)' : ''}</th></tr></thead><tbody>
+    ${docs.map(x => `<tr style="border-bottom:1px solid var(--border);${x.imp < 0 ? 'background:rgba(245,158,11,.10)' : ''}"><td style="padding:6px"><input type="checkbox" ${sel.has(x.id) ? 'checked' : ''} onchange="cmpToggle('${x.id}',this.checked)"></td><td style="padding:6px">${x.imp < 0 ? 'NC ' : 'Fattura '}${ragibEsc(x.num)}</td><td style="padding:6px">${fvData(x.data)}</td><td style="padding:6px;text-align:right;${x.imp < 0 ? 'color:#b45309' : ''}">${fvEuro(x.imp)}</td></tr>`).join('')}
+    </tbody></table>
+    <div id="cmpNet" style="margin:12px 0;padding:10px 12px;border:2px solid var(--border);border-radius:8px;font-size:13px"></div>
+    <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px 14px"><div><div class="modal-label">Data chiusura</div><input class="edit-input" type="date" id="cmpData" value="${new Date().toISOString().slice(0, 10)}"></div><div><div class="modal-label">Note (facoltative)</div><input class="edit-input" id="cmpNote" placeholder="es. storno totale della fattura per errore"></div></div>
+    <div class="modal-actions"><button class="btn-secondary" onclick="document.getElementById('cmpModal').classList.remove('open')">Annulla</button><button class="btn-new" onclick="confermaCompensazione()">Chiudi i selezionati</button></div></div>`;
+  m.classList.add('open'); cmpAggiorna();
+}
+function cmpToggle(id, on) { on ? _cmp.sel.add(id) : _cmp.sel.delete(id); cmpAggiorna(); }
+function cmpAggiorna() {
+  const net = _cmp.docs.filter(x => _cmp.sel.has(x.id)).reduce((a, x) => a + x.imp, 0), ok = Math.abs(net) < 0.005;
+  const el = document.getElementById('cmpNet'); if (!el) return;
+  el.style.borderColor = ok ? 'var(--attivo)' : 'var(--cessato)';
+  el.innerHTML = ok ? `<strong>Saldo selezionato: 0,00 €</strong> — la compensazione è totale.` : `<strong>Saldo selezionato: ${fvEuro(net)}</strong> — la compensazione è parziale: il residuo verrà considerato ${_cmp.tipo === 'vendita' ? 'incassato' : 'pagato'} in denaro.`;
+}
+async function confermaCompensazione() {
+  const c = _cmp, docs = c.docs.filter(x => c.sel.has(x.id));
+  if (!docs.some(x => x.imp < 0) || !docs.some(x => x.imp > 0)) { showToast('Seleziona almeno una fattura e una nota di credito', 'error'); return; }
+  const net = docs.reduce((a, x) => a + x.imp, 0), data = document.getElementById('cmpData').value, nota = document.getElementById('cmpNote').value.trim();
+  if (!data) { showToast('Inserisci la data di chiusura', 'error'); return; }
+  if (Math.abs(net) >= 0.005 && !confirm(`Il saldo è ${fvEuro(net)}: verrà considerato ${c.tipo === 'vendita' ? 'incassato' : 'pagato'} in denaro. Continuare?`)) return;
+  const mod = 'Compensazione NC: ' + docs.map(x => x.num).join(' / ');
+  try {
+    for (const x of docs) {
+      if (c.tipo === 'vendita') await fvPatch('fatture_vendita', x.id, { stato: 'INCASSATA', data_incasso: data, modalita_incasso: mod });
+      else {
+        const res = await sbFetch(`/rest/v1/fatture?id=eq.${encodeURIComponent(x.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: JSON.stringify({ stato: 'PAGATA', data_pag: data, modalita_pag: mod, note_pag: nota }) });
+        if (!res.ok) throw new Error(await res.text());
+      }
+    }
+    document.getElementById('cmpModal').classList.remove('open');
+    showToast(`Compensazione registrata (${docs.length} documenti chiusi)`, 'success');
+    if (c.tipo === 'vendita') { await caricaVendite(); renderFattureVendita(); } else { await loadFatture(); }
+    if (document.getElementById('panel-contabilita')?.classList.contains('active') || document.getElementById('contabilitaDetail')?.innerHTML) { try { renderContabilita(); } catch (e) {} }
+  } catch (e) { showToast('Errore: ' + (e.message || e), 'error'); }
 }
 
 async function fvRileggiXml() {
@@ -8436,6 +8500,7 @@ function renderFattureTable() {
           ${viewBtn}
           ${scaricaBtn}
           <span title="${isPagata?'Vedi pagamento':'Registra pagamento'}" style="cursor:pointer;font-size:15px" onclick="openPagamentoModal('${f.id}')">💶</span>
+          ${!isPagata && cmpPossibile('acquisto', f) ? `<span title="Compensa con note di credito" style="cursor:pointer;font-size:15px" onclick="apriCompensazione('acquisto','${f.id}')">⚖</span>` : ''}
           <span title="Allega ricevuta" style="cursor:pointer;font-size:15px" onclick="openRicevuteModal('${f.id}','${f.fornitore.replace(/'/g,"\\'")}')">📎</span>
           ${userRole==='admin' ? `<span title="Elimina" style="cursor:pointer;font-size:15px;color:var(--cessato)" onclick="eliminaFattura('${f.id}')">✕</span>` : ''}
         </div>
