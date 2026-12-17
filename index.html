@@ -7791,6 +7791,31 @@ async function stampaFatturaVendita(id) {
   win.document.write(html); win.document.close();
 }
 
+function fvRiconcilia(it) {
+  const d = it.dati, anno = x => String(x).slice(0, 4);
+  const bozzeDb = fattureVendita.filter(f => f.bozza);
+  const cli = clienti.find(c => (d.piva && fvNorm(c.piva) === fvNorm(d.piva)) || (d.cf && fvNorm(c.cf) === fvNorm(d.cf)) || fvNorm(c.ragione_sociale) === fvNorm(d.cliente_nome));
+  it.cliId = cli ? cli.id : null; it.cliNuovo = !cli;
+  it.ok = false; it.motivo = ''; it.promuoviId = null;
+  const stessoNum = f => fvNorm(f.numero) === fvNorm(d.numero) && anno(f.data_fattura) === anno(d.data);
+  const emessaGia = fattureVendita.find(f => !f.bozza && stessoNum(f));
+  if (d.bozza) {
+    if (bozzeDb.find(f => f.file_origine === it.file.name || stessoNum(f))) it.motivo = '📝 Bozza già in archivio: non risulta ancora emessa';
+    else if (emessaGia) it.motivo = 'Già emessa in archivio: non la riporto a bozza';
+    else it.ok = true;
+  } else if (emessaGia) it.motivo = 'Già presente in archivio';
+  else {
+    it.ok = true;
+    // una bozza già registrata è stata emessa? (stesso file, stesso numero, oppure stesso cliente e stesso totale)
+    let cand = bozzeDb.filter(f => f.file_origine === it.file.name || stessoNum(f));
+    if (!cand.length) cand = bozzeDb.filter(f => ((f.cliente_id && f.cliente_id === it.cliId) || fvNorm(f.cliente_nome) === fvNorm(d.cliente_nome)) && Math.abs(fvNum(f.totale) - d.totale) < 0.005);
+    if (cand.length === 1) { it.promuoviId = cand[0].id; it.promuoviNum = cand[0].numero; }
+  }
+  it.sel = it.ok;
+}
+function fvSetStatoImport(n, v) { const it = _fvImpItems[n]; if (!it || !it.dati) return; it.dati.bozza = v === 'BOZZA'; fvRiconcilia(it); renderImportVendita(); }
+function fvSetStatoTutti(v) { _fvImpItems.forEach((it, n) => { if (it.dati) { it.dati.bozza = v === 'BOZZA'; fvRiconcilia(it); } }); renderImportVendita(); }
+
 // ── Import XML fatture di vendita ────────────────────────────────────────────
 async function elaboraImportVendita(files) {
   if (!fvIsAdmin()) { showToast('Solo gli amministratori possono importare', 'error'); return; }
@@ -7824,23 +7849,7 @@ async function elaboraImportVendita(files) {
           scadenza: /^\d{4}-\d{2}-\d{2}$/.test(d.scadenza || '') ? d.scadenza : null, spettacolo: d.codice_spett || '',
           descrizione: (d.righe && d.righe[0] && (d.righe[0].descrizione || d.righe[0].desc)) || ''
         };
-        const bozzeDb = fattureVendita.filter(f => f.bozza);
-        const dup = it.dati.bozza
-          ? bozzeDb.find(f => f.file_origine === file.name || fvNorm(f.numero) === fvNorm(it.dati.numero))
-          : fattureVendita.find(f => !f.bozza && fvNorm(f.numero) === fvNorm(d.numero) && anno(f.data_fattura) === anno(d.data));
-        const cli = clienti.find(c => (it.dati.piva && fvNorm(c.piva) === fvNorm(it.dati.piva)) || (it.dati.cf && fvNorm(c.cf) === fvNorm(it.dati.cf)) || fvNorm(c.ragione_sociale) === fvNorm(it.dati.cliente_nome));
-        it.cliId = cli ? cli.id : null; it.cliNuovo = !cli;
-        if (dup) it.motivo = it.dati.bozza ? '📝 Bozza già in archivio: non risulta ancora emessa' : 'Già presente in archivio';
-        else {
-          it.ok = true;
-          if (!it.dati.bozza) {
-            // una bozza già registrata è stata emessa? (stesso file di origine, oppure stesso cliente e stesso totale)
-            let cand = bozzeDb.filter(f => f.file_origine === file.name);
-            if (!cand.length) cand = bozzeDb.filter(f => (f.cliente_id && f.cliente_id === it.cliId || fvNorm(f.cliente_nome) === fvNorm(it.dati.cliente_nome)) && Math.abs(fvNum(f.totale) - it.dati.totale) < 0.005);
-            if (cand.length === 1) { it.promuoviId = cand[0].id; it.promuoviNum = cand[0].numero; }
-          }
-        }
-        it.sel = it.ok;
+        fvRiconcilia(it);
       }
     } catch (e) { it.motivo = 'Errore lettura: ' + (e.message || e); }
     _fvImpItems.push(it);
@@ -7852,15 +7861,15 @@ function renderImportVendita() {
   const ok = _fvImpItems.filter(i => i.ok), no = _fvImpItems.filter(i => !i.ok);
   const nCli = new Set(ok.filter(i => i.cliNuovo).map(i => fvNorm(i.dati.piva || i.dati.cf || i.dati.cliente_nome))).size;
   const nBoz = ok.filter(i => i.dati.bozza).length, nProm = ok.filter(i => i.promuoviId).length;
-  st.innerHTML = `<strong>${ok.length}</strong> fatture importabili${nBoz ? ` (di cui <strong>${nBoz} bozze</strong>)` : ''}${nProm ? ` · <strong>${nProm}</strong> bozze ora emesse da aggiornare` : ''} · ${nCli} nuovi clienti verranno creati · <span style="color:var(--cessato)">${no.length} non importabili</span>`;
+  st.innerHTML = `<strong>${ok.length}</strong> fatture importabili${nBoz ? ` (di cui <strong>${nBoz} bozze</strong>)` : ''}${nProm ? ` · <strong>${nProm}</strong> bozze ora emesse da aggiornare` : ''} · ${nCli} nuovi clienti verranno creati · <span style="color:var(--cessato)">${no.length} non importabili</span><div style="margin-top:6px;font-size:11px">I file non indicano se la fattura è già stata inviata: imposta lo stato qui. Segna tutte come: <button class="btn-export" style="font-size:11px;padding:2px 8px" onclick="fvSetStatoTutti('EMESSA')">Emesse</button> <button class="btn-export" style="font-size:11px;padding:2px 8px" onclick="fvSetStatoTutti('BOZZA')">📝 Bozze</button></div>`;
   const th = 'padding:5px 8px;text-align:left;font-size:10px;text-transform:uppercase;color:var(--text3);border-bottom:2px solid var(--border)';
   const td = 'padding:5px 8px;border-bottom:1px solid var(--border);font-size:11px';
-  body.innerHTML = `<table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th}"></th><th style="${th}">Cliente</th><th style="${th}">N°</th><th style="${th}">Data</th><th style="${th};text-align:right">Imponibile</th><th style="${th};text-align:right">Totale</th><th style="${th}">Scadenza</th><th style="${th}">Esito</th></tr></thead><tbody>
+  body.innerHTML = `<table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th}"></th><th style="${th}">Cliente</th><th style="${th}">Stato</th><th style="${th}">N°</th><th style="${th}">Data</th><th style="${th};text-align:right">Imponibile</th><th style="${th};text-align:right">Totale</th><th style="${th}">Scadenza</th><th style="${th}">Esito</th></tr></thead><tbody>
     ${_fvImpItems.map((i, n) => i.dati ? `<tr style="${i.ok ? '' : 'opacity:.55'}"><td style="${td}"><input type="checkbox" ${i.ok ? 'checked' : 'disabled'} onchange="_fvImpItems[${n}].sel=this.checked"></td>
-      <td style="${td}">${ragibEsc(i.dati.cliente_nome)}<div style="font-size:10px;color:var(--text3)">${ragibEsc(i.dati.piva || i.dati.cf)}</div></td><td style="${td}">${i.dati.bozza ? 'BOZZA' : ragibEsc(i.dati.numero)}${i.dati.tipo_doc === 'TD04' ? ' (NC)' : ''}</td><td style="${td}">${i.dati.bozza ? '—' : fvData(i.dati.data)}</td>
+      <td style="${td}">${ragibEsc(i.dati.cliente_nome)}<div style="font-size:10px;color:var(--text3)">${ragibEsc(i.dati.piva || i.dati.cf)}</div></td><td style="${td}"><select style="font-size:11px;padding:2px 4px" onchange="fvSetStatoImport(${n},this.value)"><option value="EMESSA" ${i.dati.bozza ? '' : 'selected'}>Emessa</option><option value="BOZZA" ${i.dati.bozza ? 'selected' : ''}>📝 Bozza</option></select></td><td style="${td}">${/^BOZZA/i.test(i.dati.numero) ? 'BOZZA' : ragibEsc(i.dati.numero)}${i.dati.tipo_doc === 'TD04' ? ' (NC)' : ''}</td><td style="${td}">${/^BOZZA/i.test(i.dati.numero) ? '—' : fvData(i.dati.data)}</td>
       <td style="${td};text-align:right">${fvEuro(i.dati.imponibile)}</td><td style="${td};text-align:right">${fvEuro(i.dati.totale)}</td><td style="${td}">${fvData(i.dati.scadenza)}</td>
       <td style="${td}">${i.ok ? (i.promuoviId ? '<span style="color:var(--attivo);font-weight:600">✔ bozza ora emessa: aggiorna la bozza esistente</span>' : (i.dati.bozza ? '<span style="color:#b45309;font-weight:600">📝 bozza (non ancora emessa)</span>' : (i.cliNuovo ? '<span style="color:var(--accent)">nuovo cliente</span>' : 'cliente esistente'))) : ragibEsc(i.motivo)}</td></tr>`
-      : `<tr style="opacity:.7"><td style="${td}">—</td><td style="${td}" colspan="6">${ragibEsc(i.file.name)}</td><td style="${td};color:var(--cessato)">${ragibEsc(i.motivo)}</td></tr>`).join('')}
+      : `<tr style="opacity:.7"><td style="${td}">—</td><td style="${td}" colspan="7">${ragibEsc(i.file.name)}</td><td style="${td};color:var(--cessato)">${ragibEsc(i.motivo)}</td></tr>`).join('')}
     </tbody></table>`;
   document.getElementById('fvImportSave').style.display = ok.length ? '' : 'none';
 }
