@@ -515,6 +515,9 @@ if (typeof SUPABASE_URL === 'undefined') {
     <button class="tab-btn" id="tab-clienti" onclick="switchTab('clienti')">
       💼 Clienti
     </button>
+    <button class="tab-btn" id="tab-contabilita" onclick="switchTab('contabilita')">
+      📒 Contabilità
+    </button>
     <button class="tab-btn" id="tab-modulistica" onclick="switchTab('modulistica')">
       📝 Modulistica
     </button>
@@ -1407,6 +1410,30 @@ if (typeof SUPABASE_URL === 'undefined') {
         <button class="btn-secondary" onclick="closeContrattualistica()">Annulla</button>
         <button class="btn-new" onclick="generaContrattualistica()">📋 Genera contratto</button>
       </div>
+    </div>
+  </div>
+
+  <!-- TAB CONTABILITA -->
+  <div id="panel-contabilita" style="display:none;height:calc(100vh - 128px);overflow:hidden;flex-direction:column">
+    <div class="section-stats-bar">
+      <div class="header-stats">
+        <div class="stat"><div class="stat-n" id="ct-stat-tot">—</div><div class="stat-l">Nominativi</div></div>
+        <div class="stat"><div class="stat-n" id="ct-stat-doppi">—</div><div class="stat-l">Clienti e fornitori</div></div>
+        <div class="stat"><div class="stat-n" id="ct-stat-inc" style="color:var(--attivo)">—</div><div class="stat-l">Da incassare</div></div>
+        <div class="stat"><div class="stat-n" id="ct-stat-pag" style="color:var(--cessato)">—</div><div class="stat-l">Da pagare</div></div>
+      </div>
+    </div>
+    <div style="display:flex;flex:1;overflow:hidden">
+      <div style="width:300px;border-right:1px solid var(--border);display:flex;flex-direction:column;background:var(--surface)">
+        <div style="padding:10px;display:flex;flex-direction:column;gap:6px">
+          <input type="text" class="search-input" id="ctSearch" placeholder="Cerca nominativo / P.IVA…" oninput="renderContabilitaLista()">
+          <select class="search-input" id="ctFiltro" style="font-size:11px" onchange="renderContabilitaLista()">
+            <option value="">Tutti</option><option value="doppi">Clienti e fornitori</option><option value="clienti">Solo clienti</option><option value="fornitori">Solo fornitori</option><option value="aperti">Con importi aperti</option>
+          </select>
+        </div>
+        <div id="contabilitaList" style="flex:1;overflow-y:auto"></div>
+      </div>
+      <div id="contabilitaDetail" style="flex:1;overflow-y:auto"><div class="empty-state"><div class="empty-icon">📒</div><div class="empty-title">Seleziona un nominativo</div></div></div>
     </div>
   </div>
 
@@ -3997,6 +4024,7 @@ function switchTab(tab) {
   document.getElementById('panel-fatture').style.display = tab==='fatture' ? 'flex' : 'none';
   document.getElementById('panel-fatture-vendita').style.display = tab==='fatture-vendita' ? 'flex' : 'none';
   document.getElementById('panel-clienti').style.display = tab==='clienti' ? 'flex' : 'none';
+  document.getElementById('panel-contabilita').style.display = tab==='contabilita' ? 'flex' : 'none';
   document.getElementById('panel-modulistica').style.display = tab==='modulistica' ? 'flex' : 'none';
   document.getElementById('panel-fornitori').style.display = tab==='fornitori' ? 'flex' : 'none';
   document.getElementById('panel-agibilita').style.display = tab==='agibilita' ? 'flex' : 'none';
@@ -4008,6 +4036,7 @@ function switchTab(tab) {
   if (tab==='teatri') loadTeatri();
   if (tab==='fatture') loadFatture();
   if (tab==='fatture-vendita' || tab==='clienti') caricaVendite();
+  if (tab==='contabilita') caricaContabilita();
   if (tab==='modulistica') initModulistica();
   if (tab==='fornitori') loadFornitori();
   if (tab==='agibilita') loadAgibilita();
@@ -7699,6 +7728,103 @@ function fvDownloadCsv(csv, nome) {
   a.download = `${nome}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 }
 
+
+
+// ════════════════════ CONTABILITÀ (scheda unica cliente + fornitore) ════════════════════
+let _ctSel = null;
+const ctPiva = x => { const a = String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^IT(?=\d{11}$)/, ''); return /^\d{9,11}$/.test(a) ? a.padStart(11, '0') : a; };
+const ctNome = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+async function caricaContabilita() {
+  try { await Promise.all([caricaVendite(), loadFornitori(), loadFatture()]); } catch (e) { console.warn('Contabilità:', e); }
+  renderContabilita();
+}
+
+function ctCostruisci() {
+  const usati = new Set(), out = [];
+  for (const c of clienti) {
+    let forn = null, auto = false;
+    if (c.fornitore_id) forn = fornitori.find(f => f.id === c.fornitore_id) || null;
+    if (!forn && ctPiva(c.piva)) { forn = fornitori.find(f => !usati.has(f.id) && ctPiva(f.piva) === ctPiva(c.piva)) || null; auto = !!forn; }
+    if (forn) usati.add(forn.id);
+    out.push({ key: 'c:' + c.id, nome: c.ragione_sociale, piva: c.piva || (forn && forn.piva) || '', cliente: c, forn, auto });
+  }
+  for (const f of fornitori) if (!usati.has(f.id)) out.push({ key: 'f:' + f.id, nome: f.ragione_sociale, piva: f.piva, cliente: null, forn: f, auto: false });
+  for (const e of out) {
+    e.vend = e.cliente ? fattureVendita.filter(f => f.cliente_id === e.cliente.id) : [];
+    e.acq = e.forn ? fatture.filter(f => ctNome(f.fornitore) === ctNome(e.forn.ragione_sociale)) : [];
+    const em = e.vend.filter(f => !f.bozza);
+    e.incassare = em.filter(f => f.stato !== 'INCASSATA').reduce((a, f) => a + fvNum(f.totale), 0);
+    e.incassato = em.filter(f => f.stato === 'INCASSATA').reduce((a, f) => a + fvNum(f.totale), 0);
+    e.pagare = e.acq.filter(f => f.stato !== 'PAGATA').reduce((a, f) => a + (parseFloat(f.totale) || 0), 0);
+    e.pagato = e.acq.filter(f => f.stato === 'PAGATA').reduce((a, f) => a + (parseFloat(f.totale) || 0), 0);
+  }
+  return out.sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
+}
+
+function renderContabilita() { window._ctDati = ctCostruisci(); renderContabilitaLista(); if (_ctSel) selezionaContabilita(_ctSel); }
+
+function renderContabilitaLista() {
+  const dati = window._ctDati || [];
+  const q = (document.getElementById('ctSearch')?.value || '').toLowerCase(), fl = document.getElementById('ctFiltro')?.value || '';
+  const lista = dati.filter(e => (!q || e.nome.toLowerCase().includes(q) || ctPiva(e.piva).includes(ctPiva(q) || '§')) &&
+    (!fl || (fl === 'doppi' ? e.cliente && e.forn : fl === 'clienti' ? e.cliente : fl === 'fornitori' ? e.forn : (e.incassare > 0 || e.pagare > 0))));
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('ct-stat-tot', dati.length); set('ct-stat-doppi', dati.filter(e => e.cliente && e.forn).length);
+  set('ct-stat-inc', fvEuro(dati.reduce((a, e) => a + e.incassare, 0))); set('ct-stat-pag', fvEuro(dati.reduce((a, e) => a + e.pagare, 0)));
+  document.getElementById('contabilitaList').innerHTML = lista.map(e => `<div class="contact-item${e.key === _ctSel ? ' selected' : ''}" onclick="selezionaContabilita('${e.key}')">
+    <div style="min-width:0"><div class="contact-name">${ragibEsc(e.nome)}</div>
+    <div style="font-size:10px;color:var(--text3)">${e.cliente ? '<span style="color:var(--attivo)">Cliente</span>' : ''}${e.cliente && e.forn ? ' + ' : ''}${e.forn ? '<span style="color:var(--accent)">Fornitore</span>' : ''}${e.incassare > 0 ? ` · da incassare ${fvEuro(e.incassare)}` : ''}${e.pagare > 0 ? ` · da pagare ${fvEuro(e.pagare)}` : ''}</div></div></div>`).join('')
+    || '<div style="padding:20px;text-align:center;font-size:12px;color:var(--text3)">Nessun nominativo</div>';
+}
+
+function selezionaContabilita(key) {
+  _ctSel = key; renderContabilitaLista();
+  const e = (window._ctDati || []).find(x => x.key === key); if (!e) return;
+  const adm = fvIsAdmin();
+  const saldo = e.incassare - e.pagare;
+  const kpi = (l, v, c) => `<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 16px;min-width:150px"><div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3)">${l}</div><div style="font-size:20px;font-weight:700;color:${c}">${fvEuro(v)}</div></div>`;
+  const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px';
+  const th = 'padding:6px 8px;font-size:10px;text-transform:uppercase;color:var(--text3);border-bottom:2px solid var(--border)';
+  const badge = (ok, a, b) => ok ? `<span style="color:var(--attivo);font-weight:600">✔ ${a}</span>` : `<span style="color:var(--cessato);font-weight:600">${b}</span>`;
+  const vend = e.vend.map(f => `<tr style="cursor:pointer;${f.bozza ? 'background:rgba(245,158,11,.10)' : (f.stato === 'INCASSATA' ? 'background:rgba(22,163,74,.07)' : 'background:rgba(220,38,38,.06)')}" onclick="openFatturaVenditaModal('${f.id}')">
+      <td style="${td}">${f.bozza ? 'BOZZA' : ragibEsc(f.numero)}</td><td style="${td}">${fvData(f.data_fattura)}</td><td style="${td}">${ragibEsc(f.spettacolo || '')}</td><td style="${td};text-align:right">${fvEuro(f.totale)}</td><td style="${td}">${fvData(f.data_scadenza)}</td>
+      <td style="${td}">${f.bozza ? '<span style="color:#b45309;font-weight:600">📝 Bozza</span>' : badge(f.stato === 'INCASSATA', 'Incassata' + (f.data_incasso ? ' ' + fvData(f.data_incasso) : ''), 'Da incassare')}</td></tr>`).join('')
+    || `<tr><td colspan="6" style="padding:14px;text-align:center;color:var(--text3);font-size:12px">Nessuna fattura emessa</td></tr>`;
+  const acq = e.acq.slice().sort((a, b) => String(b.data_fattura).localeCompare(String(a.data_fattura))).map(f => `<tr style="cursor:pointer;${f.stato === 'PAGATA' ? 'background:rgba(22,163,74,.07)' : 'background:rgba(220,38,38,.06)'}" onclick="openPagamentoModal('${f.id}')">
+      <td style="${td}">${ragibEsc(f.numero)}</td><td style="${td}">${fvData(f.data_fattura)}</td><td style="${td}">${ragibEsc(f.codice_spett || '')}</td><td style="${td};text-align:right">${fvEuro(parseFloat(f.totale) || 0)}</td>
+      <td style="${td}">${badge(f.stato === 'PAGATA', 'Pagata' + (f.data_pag ? ' ' + fvData(f.data_pag) : ''), 'Da pagare')}</td></tr>`).join('')
+    || `<tr><td colspan="5" style="padding:14px;text-align:center;color:var(--text3);font-size:12px">Nessuna fattura ricevuta</td></tr>`;
+  let link = '';
+  if (adm && e.cliente) {
+    link = e.forn
+      ? `<div style="font-size:11px;color:var(--text3);margin-bottom:14px">Fornitore collegato: <strong>${ragibEsc(e.forn.ragione_sociale)}</strong> (${e.auto ? 'abbinato per P.IVA' : 'collegato a mano'}) ${e.cliente.fornitore_id ? `<button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctScollega('${e.cliente.id}')">Scollega</button>` : `<button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctCollega('${e.cliente.id}', '${e.forn.id}')">Conferma il collegamento</button>`}</div>`
+      : `<div style="font-size:11px;margin-bottom:14px;color:var(--text3)">È anche un fornitore? <select id="ctForn" class="edit-input" style="font-size:11px;max-width:260px;display:inline-block"><option value="">— scegli fornitore —</option>${fornitori.map(f => `<option value="${f.id}">${ragibEsc(f.ragione_sociale)}</option>`).join('')}</select> <button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctCollega('${e.cliente.id}')">🔗 Collega</button></div>`;
+  }
+  document.getElementById('contabilitaDetail').innerHTML = `<div style="padding:24px 28px;max-width:1000px">
+    <div style="font-size:20px;font-weight:700">${ragibEsc(e.nome)}</div>
+    <div style="font-size:12px;color:var(--text3);margin:2px 0 14px">${e.cliente ? 'Cliente' : ''}${e.cliente && e.forn ? ' e ' : ''}${e.forn ? (e.cliente ? 'fornitore' : 'Fornitore') : ''}${e.piva ? ' · P.IVA ' + ragibEsc(e.piva) : ''}</div>
+    ${link}
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">${kpi('Da incassare', e.incassare, 'var(--cessato)')}${kpi('Incassato', e.incassato, 'var(--attivo)')}${kpi('Da pagare', e.pagare, 'var(--cessato)')}${kpi('Pagato', e.pagato, 'var(--attivo)')}</div>
+    ${e.cliente && e.forn ? `<div style="border:2px solid ${saldo >= 0 ? 'var(--attivo)' : 'var(--cessato)'};border-radius:10px;padding:12px 16px;margin-bottom:22px;font-size:14px"><strong>Saldo netto: ${fvEuro(Math.abs(saldo))}</strong> — ${saldo > 0 ? 'ti deve ancora questa somma (da incassare − da pagare)' : saldo < 0 ? 'gli devi ancora questa somma (da pagare − da incassare)' : 'in pareggio'}</div>` : ''}
+    ${e.cliente ? `<div style="font-weight:600;margin:6px 0">Fatture emesse (da incassare / incassate)</div>
+    <table style="border-collapse:collapse;width:100%;margin-bottom:22px"><thead><tr><th style="${th};text-align:left">N°</th><th style="${th};text-align:left">Data</th><th style="${th};text-align:left">Spettacolo</th><th style="${th};text-align:right">Totale</th><th style="${th};text-align:left">Scadenza</th><th style="${th};text-align:left">Stato</th></tr></thead><tbody>${vend}</tbody></table>` : ''}
+    ${e.forn ? `<div style="font-weight:600;margin:6px 0">Fatture ricevute (da pagare / pagate)</div>
+    <table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">N°</th><th style="${th};text-align:left">Data</th><th style="${th};text-align:left">Spettacolo</th><th style="${th};text-align:right">Totale</th><th style="${th};text-align:left">Stato</th></tr></thead><tbody>${acq}</tbody></table>` : ''}
+    </div>`;
+}
+
+async function ctCollega(clienteId, fornId) {
+  const fid = fornId || document.getElementById('ctForn')?.value;
+  if (!fid) { showToast('Scegli il fornitore da collegare', 'error'); return; }
+  try { await fvPatch('clienti', clienteId, { fornitore_id: fid }); showToast('Collegamento salvato', 'success'); await caricaContabilita(); }
+  catch (e) { showToast('Errore: ' + (e.message || e), 'error'); }
+}
+async function ctScollega(clienteId) {
+  if (!confirm('Scollegare il fornitore da questo cliente?')) return;
+  try { await fvPatch('clienti', clienteId, { fornitore_id: null }); showToast('Collegamento rimosso', 'success'); await caricaContabilita(); }
+  catch (e) { showToast('Errore: ' + (e.message || e), 'error'); }
+}
 
 // ── Stampa / PDF fattura di vendita (facsimile "copia di cortesia") ──────────
 const FV_MP = { MP01:'CONTANTI', MP02:'ASSEGNO', MP03:'ASSEGNO CIRCOLARE', MP05:'BONIFICO', MP08:'CARTA DI PAGAMENTO', MP12:'RIBA', MP19:'SEPA DIRECT DEBIT', MP23:'PAGOPA' };

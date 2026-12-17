@@ -3,3 +3,5 @@
 
 -- Migration "fatture_vendita_bozza" (17/12/2026):
 -- alter table public.fatture_vendita add column bozza boolean not null default false, add column file_origine text;
+
+-- Migration "clienti_fornitore_id" (17/12/2026): alter table public.clienti add column fornitore_id text;
