@@ -7612,7 +7612,7 @@ function openFatturaVenditaModal(id) {
   const v = k => f && f[k] != null ? f[k] : '';
   const dis = adm ? '' : 'disabled';
   const inp = (k, label, type = 'text', full = false, extra = '') => `<div style="${full ? 'grid-column:1/-1' : ''}"><div class="modal-label">${label}</div><input class="edit-input" id="fv_${k}" type="${type}" value="${ragibEsc(String(v(k)))}" ${extra} ${dis}></div>`;
-  const sel = (k, label, opts) => `<div><div class="modal-label">${label}</div><select class="edit-input" id="fv_${k}" ${dis}>${opts.map(o => `<option value="${o[0]}" ${String(v(k) || opts[0][0]) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>`;
+  const sel = (k, label, opts) => `<div><div class="modal-label">${label}</div><select class="edit-input" id="fv_${k}" ${dis}>${opts.map(o => `<option value="${o[0]}" ${String((k === 'stato' && f && f.bozza) ? 'BOZZA' : (v(k) || opts[0][0])) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>`;
   document.getElementById('fvModalBody').innerHTML =
     inp('cliente_nome', 'Cliente *', 'text', true, 'list="fvClientiDl" autocomplete="off"') +
     inp('numero', 'N° fattura *') + inp('data_fattura', 'Data fattura *', 'date') +
@@ -7620,7 +7620,7 @@ function openFatturaVenditaModal(id) {
     inp('spettacolo', 'Spettacolo / riferimento') +
     inp('imponibile', 'Imponibile (€)', 'number', false, 'step="0.01" oninput="fvCalcTotale()"') + inp('iva', 'IVA (€)', 'number', false, 'step="0.01" oninput="fvCalcTotale()"') +
     inp('totale', 'Totale (€)', 'number', false, 'step="0.01"') + inp('data_scadenza', 'Scadenza pagamento', 'date') +
-    sel('stato', 'Stato', [['DA INCASSARE', 'Da incassare'], ['INCASSATA', 'Incassata']]) + inp('data_incasso', 'Data incasso', 'date') +
+    sel('stato', 'Stato', [['DA INCASSARE', 'Da incassare'], ['INCASSATA', 'Incassata'], ['BOZZA', '📝 Bozza (non ancora emessa)']]) + inp('data_incasso', 'Data incasso', 'date') +
     inp('modalita_incasso', 'Modalità di incasso (bonifico, contanti…)', 'text', true) +
     inp('descrizione', 'Descrizione', 'text', true) + inp('note', 'Note', 'text', true) +
     (isEdit ? `<div style="grid-column:1/-1"><button class="btn-modify" onclick="stampaFatturaVendita('${f.id}')">🖨 Stampa / PDF (copia di cortesia)</button></div>` : '') +
@@ -7651,8 +7651,8 @@ async function salvaFatturaVendita() {
     const payload = {
       cliente_id: cli ? cli.id : null, cliente_nome: g('cliente_nome'), numero: g('numero'), data_fattura: g('data_fattura'), tipo_doc: g('tipo_doc') || 'TD01',
       imponibile: fvNum(g('imponibile')), iva: fvNum(g('iva')), totale: fvNum(g('totale')),
-      stato: g('stato') || 'DA INCASSARE', data_scadenza: g('data_scadenza') || null, data_incasso: g('stato') === 'INCASSATA' ? (g('data_incasso') || new Date().toISOString().slice(0, 10)) : null,
-      bozza: !!(editId && (fattureVendita.find(x => x.id === editId) || {}).bozza && /^BOZZA/i.test(g('numero'))),
+      stato: (g('stato') === 'BOZZA' ? 'DA INCASSARE' : g('stato')) || 'DA INCASSARE', data_scadenza: g('data_scadenza') || null, data_incasso: g('stato') === 'INCASSATA' ? (g('data_incasso') || new Date().toISOString().slice(0, 10)) : null,
+      bozza: g('stato') === 'BOZZA',
       modalita_incasso: g('modalita_incasso') || null, spettacolo: g('spettacolo') || null, descrizione: g('descrizione') || null, note: g('note') || null
     };
     if (editId) await fvPatch('fatture_vendita', editId, payload);
