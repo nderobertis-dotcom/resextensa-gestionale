@@ -1162,12 +1162,13 @@ if (typeof SUPABASE_URL === 'undefined') {
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <input type="text" class="search-input" id="fvSearch" placeholder="Cerca cliente / n° fattura…" style="width:200px;font-size:11px" oninput="renderFattureVendita()">
         <select class="search-input" id="fvStatoFilter" style="font-size:11px;padding:5px 8px" onchange="renderFattureVendita()">
-          <option value="">Tutte</option><option value="INCASSATA">Incassate</option><option value="DA INCASSARE">Da incassare</option><option value="BOZZA">📝 Bozze (non emesse)</option>
+          <option value="">Tutte</option><option value="INCASSATA">Incassate</option><option value="DA INCASSARE">Da incassare</option><option value="BOZZA">📝 Bozze (non emesse)</option><option value="SPLIT">✂ Split payment</option>
         </select>
         <select class="search-input" id="fvAnnoFilter" style="font-size:11px;padding:5px 8px" onchange="renderFattureVendita()"><option value="">Tutti gli anni</option></select>
         <button class="btn-export" style="font-size:11px;padding:5px 12px" onclick="esportaFattureVenditaCSV()">↓ CSV</button>
         <button class="btn-new fv-admin" style="font-size:11px;padding:5px 14px" onclick="openFatturaVenditaModal()">+ Nuova</button>
         <button class="btn-new fv-admin" style="font-size:11px;padding:5px 14px" onclick="document.getElementById('fvXmlInput').click()">↑ Importa XML</button>
+        <button class="btn-export fv-admin" style="font-size:11px;padding:5px 12px" title="Rilegge gli XML su Drive e compila split payment e documenti correlati" onclick="fvRileggiXml()">🔄 Rileggi XML</button>
         <input type="file" id="fvXmlInput" multiple accept=".xml,.p7m" style="display:none" onchange="elaboraImportVendita(Array.from(this.files));this.value=''">
       </div>
     </div>
@@ -7561,6 +7562,7 @@ let _fvImpItems = [];
 let _fvDriveFolderId = null;
 
 const fvEuro = n => (Number(n) || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+const fvInc = f => f.split_payment ? fvNum(f.imponibile) : fvNum(f.totale); // importo realmente incassabile (split payment: solo imponibile)
 const fvData = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
 const fvNum  = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(n) ? 0 : n; };
 const fvNorm = x => (x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -7607,7 +7609,7 @@ function renderFattureVendita() {
     selA.innerHTML = '<option value="">Tutti gli anni</option>' + anni.map(a => `<option ${a === cur ? 'selected' : ''}>${a}</option>`).join('');
   }
   const lista = fattureVendita.filter(f =>
-    (!st || (st === 'BOZZA' ? f.bozza : (!f.bozza && f.stato === st))) && (!anno || String(f.data_fattura).startsWith(anno)) &&
+    (!st || (st === 'BOZZA' ? f.bozza : st === 'SPLIT' ? (!f.bozza && f.split_payment) : (!f.bozza && f.stato === st))) && (!anno || String(f.data_fattura).startsWith(anno)) &&
     (!q || (f.cliente_nome || '').toLowerCase().includes(q) || (f.numero || '').toLowerCase().includes(q) || (f.spettacolo || '').toLowerCase().includes(q)));
 
   const emesse = fattureVendita.filter(f => !f.bozza), nBozze = fattureVendita.length - emesse.length;
@@ -7616,7 +7618,7 @@ function renderFattureVendita() {
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   set('fv-stat-n', emesse.length + (nBozze ? ` +${nBozze}📝` : '')); set('fv-stat-inc', inc.length); set('fv-stat-da', da.length);
   set('fv-stat-imp', fvEuro(emesse.reduce((a, f) => a + fvNum(f.imponibile), 0)));
-  set('fv-stat-daeur', fvEuro(da.reduce((a, f) => a + fvNum(f.totale), 0)));
+  set('fv-stat-daeur', fvEuro(da.reduce((a, f) => a + fvInc(f), 0)));
 
   const th = t => `<th style="padding:9px 8px;text-align:${/Imponibile|IVA|Totale/.test(t) ? 'right' : 'left'};font-size:10px;text-transform:uppercase;letter-spacing:0.07em;color:var(--text3)">${t}</th>`;
   document.getElementById('fvThead').innerHTML = ['Cliente', 'N° Fattura', 'Data', 'Spettacolo', 'Imponibile', 'IVA', 'Totale', 'Scadenza', 'Stato', ''].map(th).join('');
@@ -7629,12 +7631,12 @@ function renderFattureVendita() {
       : `<span style="color:var(--cessato);font-weight:600">Da incassare</span>`;
     return `<tr style="cursor:pointer;${f.bozza ? 'background:rgba(245,158,11,.10)' : ''}" onclick="openFatturaVenditaModal('${f.id}')">
       <td style="${td};font-weight:500">${ragibEsc(f.cliente_nome || '')}</td>
-      <td style="${td}">${f.bozza ? 'BOZZA' : ragibEsc(f.numero || '')}${f.tipo_doc === 'TD04' ? ' <span style="font-size:10px;color:var(--cessato)">NC</span>' : ''}</td>
+      <td style="${td}">${f.bozza ? 'BOZZA' : ragibEsc(f.numero || '')}${f.tipo_doc === 'TD04' ? ' <span style="font-size:10px;color:var(--cessato)">NC</span>' : ''}${f.split_payment ? ' <span title="Split payment: IVA versata dall\'Ente" style="font-size:9px;background:#e0e7ff;color:#3730a3;border-radius:4px;padding:1px 4px">SPLIT</span>' : ''}</td>
       <td style="${td}">${fvData(f.data_fattura)}</td>
       <td style="${td}">${ragibEsc(f.spettacolo || '')}</td>
       <td style="${td};text-align:right">${fvEuro(f.imponibile)}</td>
       <td style="${td};text-align:right">${fvEuro(f.iva)}</td>
-      <td style="${td};text-align:right;font-weight:600">${fvEuro(f.totale)}</td>
+      <td style="${td};text-align:right;font-weight:600">${fvEuro(f.totale)}${f.split_payment ? `<div style="font-size:10px;font-weight:400;color:var(--text3)">incassabile ${fvEuro(f.imponibile)}</div>` : ''}</td>
       <td style="${td};${scaduta ? 'color:var(--cessato);font-weight:600' : ''}">${fvData(f.data_scadenza)}${scaduta ? ' ⚠' : ''}</td>
       <td style="${td}">${badge}</td>
       <td style="${td};white-space:nowrap" onclick="event.stopPropagation()">
@@ -7661,6 +7663,7 @@ function openFatturaVenditaModal(id) {
     inp('spettacolo', 'Spettacolo / riferimento') +
     inp('imponibile', 'Imponibile (€)', 'number', false, 'step="0.01" oninput="fvCalcTotale()"') + inp('iva', 'IVA (€)', 'number', false, 'step="0.01" oninput="fvCalcTotale()"') +
     inp('totale', 'Totale (€)', 'number', false, 'step="0.01"') + inp('data_scadenza', 'Scadenza pagamento', 'date') +
+    sel('split_payment', 'Split payment (IVA versata dall\'Ente)', [['false', 'No'], ['true', 'Sì — incassabile solo l\'imponibile']]) +
     sel('stato', 'Stato', [['DA INCASSARE', 'Da incassare'], ['INCASSATA', 'Incassata'], ['BOZZA', '📝 Bozza (non ancora emessa)']]) + inp('data_incasso', 'Data incasso', 'date') +
     inp('modalita_incasso', 'Modalità di incasso (bonifico, contanti…)', 'text', true) +
     inp('descrizione', 'Descrizione', 'text', true) +
@@ -7697,7 +7700,7 @@ async function salvaFatturaVendita() {
       cliente_id: cli ? cli.id : null, cliente_nome: g('cliente_nome'), numero: g('numero'), data_fattura: g('data_fattura'), tipo_doc: g('tipo_doc') || 'TD01',
       imponibile: fvNum(g('imponibile')), iva: fvNum(g('iva')), totale: fvNum(g('totale')),
       stato: (g('stato') === 'BOZZA' ? 'DA INCASSARE' : g('stato')) || 'DA INCASSARE', data_scadenza: g('data_scadenza') || null, data_incasso: g('stato') === 'INCASSATA' ? (g('data_incasso') || new Date().toISOString().slice(0, 10)) : null,
-      bozza: g('stato') === 'BOZZA',
+      bozza: g('stato') === 'BOZZA', split_payment: g('split_payment') === 'true',
       rif_cup: g('rif_cup') || null, rif_cig: g('rif_cig') || null, rif_documento: g('rif_documento') || null, rif_data: g('rif_data') || null, rif_commessa: g('rif_commessa') || null,
       modalita_incasso: g('modalita_incasso') || null, spettacolo: g('spettacolo') || null, descrizione: g('descrizione') || null, note: g('note') || null
     };
@@ -7766,8 +7769,8 @@ function ctCostruisci() {
     e.vend = e.cliente ? fattureVendita.filter(f => f.cliente_id === e.cliente.id) : [];
     e.acq = e.forn ? fatture.filter(f => ctNome(f.fornitore) === ctNome(e.forn.ragione_sociale)) : [];
     const em = e.vend.filter(f => !f.bozza);
-    e.incassare = em.filter(f => f.stato !== 'INCASSATA').reduce((a, f) => a + fvNum(f.totale), 0);
-    e.incassato = em.filter(f => f.stato === 'INCASSATA').reduce((a, f) => a + fvNum(f.totale), 0);
+    e.incassare = em.filter(f => f.stato !== 'INCASSATA').reduce((a, f) => a + fvInc(f), 0);
+    e.incassato = em.filter(f => f.stato === 'INCASSATA').reduce((a, f) => a + fvInc(f), 0);
     e.pagare = e.acq.filter(f => f.stato !== 'PAGATA').reduce((a, f) => a + (parseFloat(f.totale) || 0), 0);
     e.pagato = e.acq.filter(f => f.stato === 'PAGATA').reduce((a, f) => a + (parseFloat(f.totale) || 0), 0);
   }
@@ -7800,7 +7803,7 @@ function selezionaContabilita(key) {
   const th = 'padding:6px 8px;font-size:10px;text-transform:uppercase;color:var(--text3);border-bottom:2px solid var(--border)';
   const badge = (ok, a, b) => ok ? `<span style="color:var(--attivo);font-weight:600">✔ ${a}</span>` : `<span style="color:var(--cessato);font-weight:600">${b}</span>`;
   const vend = e.vend.map(f => `<tr style="cursor:pointer;${f.bozza ? 'background:rgba(245,158,11,.10)' : (f.stato === 'INCASSATA' ? 'background:rgba(22,163,74,.07)' : 'background:rgba(220,38,38,.06)')}" onclick="openFatturaVenditaModal('${f.id}')">
-      <td style="${td}">${f.bozza ? 'BOZZA' : ragibEsc(f.numero)}</td><td style="${td}">${fvData(f.data_fattura)}</td><td style="${td}">${ragibEsc(f.spettacolo || '')}</td><td style="${td};text-align:right">${fvEuro(f.totale)}</td><td style="${td}">${fvData(f.data_scadenza)}</td>
+      <td style="${td}">${f.bozza ? 'BOZZA' : ragibEsc(f.numero)}</td><td style="${td}">${fvData(f.data_fattura)}</td><td style="${td}">${ragibEsc(f.spettacolo || '')}</td><td style="${td};text-align:right">${fvEuro(f.totale)}${f.split_payment ? `<div style="font-size:10px;font-weight:400;color:var(--text3)">split: incassabile ${fvEuro(f.imponibile)}</div>` : ''}</td><td style="${td}">${fvData(f.data_scadenza)}</td>
       <td style="${td}">${f.bozza ? '<span style="color:#b45309;font-weight:600">📝 Bozza</span>' : badge(f.stato === 'INCASSATA', 'Incassata' + (f.data_incasso ? ' ' + fvData(f.data_incasso) : ''), 'Da incassare')}</td></tr>`).join('')
     || `<tr><td colspan="6" style="padding:14px;text-align:center;color:var(--text3);font-size:12px">Nessuna fattura emessa</td></tr>`;
   const acq = e.acq.slice().sort((a, b) => String(b.data_fattura).localeCompare(String(a.data_fattura))).map(f => `<tr style="cursor:pointer;${f.stato === 'PAGATA' ? 'background:rgba(22,163,74,.07)' : 'background:rgba(220,38,38,.06)'}" onclick="openPagamentoModal('${f.id}')">
@@ -7870,7 +7873,7 @@ function stampaScheda(o) {
   if (!win) { showToast('Il browser ha bloccato la finestra: consenti i popup per stampare', 'error'); return; }
   win.document.write(html); win.document.close();
 }
-const spVend = f => [f.bozza ? 'BOZZA' : f.numero, fvData(f.data_fattura), f.spettacolo || '', fvEuro(f.totale), fvData(f.data_scadenza),
+const spVend = f => [f.bozza ? 'BOZZA' : f.numero, fvData(f.data_fattura), f.spettacolo || '', f.split_payment ? { html: `${fvEuro(f.imponibile)}<br><span style="font-size:8px;color:#666">split payment (tot. ${fvEuro(f.totale)})</span>` } : fvEuro(f.totale), fvData(f.data_scadenza),
   { html: f.bozza ? '<span class="bz">Bozza</span>' : (f.stato === 'INCASSATA' ? `<span class="ok">Incassata${f.data_incasso ? ' ' + fvData(f.data_incasso) : ''}</span>` : '<span class="no">Da incassare</span>') }];
 const spAcq = f => [f.numero, fvData(f.data_fattura), f.codice_spett || '', fvEuro(parseFloat(f.totale) || 0),
   { html: f.stato === 'PAGATA' ? `<span class="ok">Pagata${f.data_pag ? ' ' + fvData(f.data_pag) : ''}</span>` : '<span class="no">Da pagare</span>' }];
@@ -7899,7 +7902,7 @@ function stampaFornitore(id) {
 function stampaCliente(id) {
   const c = clienti.find(x => x.id === id); if (!c) return;
   const v = fattureVendita.filter(f => f.cliente_id === id), em = v.filter(f => !f.bozza);
-  const tot = em.reduce((a, f) => a + fvNum(f.totale), 0), inc = em.filter(f => f.stato === 'INCASSATA').reduce((a, f) => a + fvNum(f.totale), 0);
+  const tot = em.reduce((a, f) => a + fvInc(f), 0), inc = em.filter(f => f.stato === 'INCASSATA').reduce((a, f) => a + fvInc(f), 0);
   stampaScheda({ titolo: c.ragione_sociale, sotto: `Scheda cliente · ${c.tipo || ''} · ${c.stato || ''}`,
     campi: [['Partita IVA', c.piva], ['Codice fiscale', c.cf], ['Codice SDI', c.codice_sdi], ['PEC', c.pec], ['Email', c.email], ['Telefono', c.telefono], ['Referente', c.referente], ['Indirizzo', c.indirizzo], ['Città', [c.cap, c.citta, c.provincia ? '(' + c.provincia + ')' : ''].filter(Boolean).join(' ')]],
     kpi: [['Fatture emesse', String(em.length)], ['Fatturato (totale)', fvEuro(tot)], ['Incassato', fvEuro(inc), '#15803d'], ['Da incassare', fvEuro(tot - inc), '#b91c1c']],
@@ -7913,6 +7916,28 @@ function stampaContabilita(key) {
     kpi: [...(e.cliente ? [['Da incassare', fvEuro(e.incassare), '#b91c1c'], ['Incassato', fvEuro(e.incassato), '#15803d']] : []), ...(e.forn ? [['Da pagare', fvEuro(e.pagare), '#b91c1c'], ['Pagato', fvEuro(e.pagato), '#15803d']] : [])],
     saldo: doppio ? `<b>Saldo netto: ${fvEuro(Math.abs(saldo))}</b> — ${saldo > 0 ? 'ti deve ancora questa somma (da incassare − da pagare)' : saldo < 0 ? 'gli devi ancora questa somma (da pagare − da incassare)' : 'in pareggio'}` : '',
     tabelle: [...(e.cliente ? [{ titolo: 'Fatture emesse (da incassare / incassate)', cols: spColV, right: [3], righe: e.vend.map(spVend) }] : []), ...(e.forn ? [{ titolo: 'Fatture ricevute (da pagare / pagate)', cols: spColA, right: [3], righe: e.acq.map(spAcq) }] : [])] });
+}
+
+async function fvRileggiXml() {
+  if (!fvIsAdmin()) return;
+  const lista = fattureVendita.filter(f => f.file_id);
+  if (!lista.length) { showToast('Nessuna fattura con XML su Drive', 'error'); return; }
+  if (!confirm(`Rileggo ${lista.length} XML da Drive per compilare split payment e documenti correlati (i campi già compilati a mano non vengono sovrascritti). Procedo?`)) return;
+  let ok = 0, ko = 0, split = [];
+  for (let i = 0; i < lista.length; i++) {
+    const f = lista[i]; showToast(`Rilettura XML ${i + 1}/${lista.length}…`, 'info');
+    try {
+      const x = fvLeggiXmlStampa(estraiXmlFattura(await fetchXMLFromDrive(f.file_id)));
+      const sp = (x.riep || []).some(r => String(r.esig).toUpperCase() === 'S'), c = (x.corr || [])[0] || {};
+      const pl = { split_payment: sp };
+      if (!f.rif_cup && c.cup) pl.rif_cup = c.cup; if (!f.rif_cig && c.cig) pl.rif_cig = c.cig;
+      if (!f.rif_documento && c.num) pl.rif_documento = c.num; if (!f.rif_commessa && c.commessa) pl.rif_commessa = c.commessa;
+      if (!f.rif_data && /^\d{4}-\d{2}-\d{2}$/.test(c.data || '')) pl.rif_data = c.data;
+      await fvPatch('fatture_vendita', f.id, pl); ok++; if (sp) split.push(`${f.numero} — ${f.cliente_nome} (${fvEuro(f.iva)} di IVA)`);
+    } catch (e) { ko++; }
+  }
+  await caricaVendite(); renderFattureVendita();
+  alert(`Rilettura completata: ${ok} aggiornate, ${ko} errori.\n\nFatture in split payment (${split.length}):\n` + (split.join('\n') || 'nessuna'));
 }
 
 // ── Stampa / PDF fattura di vendita (facsimile "copia di cortesia") ──────────
@@ -8055,6 +8080,7 @@ async function elaboraImportVendita(files) {
         const sd = d.sede_cli || {};
         it.dati = {
           bozza: !d.numero || !d.data,
+          split_payment: (fvLeggiXmlStampa(xml).riep || []).some(r => String(r.esig).toUpperCase() === 'S'),
           ...(() => { const c = (fvLeggiXmlStampa(xml).corr || [])[0] || {}; return { rif_cup: c.cup || null, rif_cig: c.cig || null, rif_documento: c.num || null, rif_data: /^\d{4}-\d{2}-\d{2}$/.test(c.data || '') ? c.data : null, rif_commessa: c.commessa || null }; })(),
           numero: d.numero || ('BOZZA-' + (file.name.replace(/\.(xml|p7m)+$/i, '').replace(/^IT\d+_/i, '').replace(/[^A-Za-z0-9]/g, '') || Date.now())),
           data: d.data || new Date().toISOString().slice(0, 10), tipo_doc: d.tipoDoc || 'TD01', cliente_nome: d.cliente_nome, piva, cf,
@@ -8148,7 +8174,7 @@ async function salvaImportVendita() {
       const corpo = {
         cliente_id: cliId, cliente_nome: d.cliente_nome, numero: d.numero, data_fattura: d.data, tipo_doc: d.tipo_doc,
         imponibile: d.imponibile, iva: d.iva, totale: d.totale, data_scadenza: d.scadenza, spettacolo: d.spettacolo || null, descrizione: d.descrizione || null,
-        file_id: fileId, nome_file: nomeFile, bozza: !!d.bozza, file_origine: it.file.name,
+        file_id: fileId, nome_file: nomeFile, bozza: !!d.bozza, file_origine: it.file.name, split_payment: !!d.split_payment,
         rif_cup: d.rif_cup, rif_cig: d.rif_cig, rif_documento: d.rif_documento, rif_data: d.rif_data, rif_commessa: d.rif_commessa };
       if (it.promuoviId) { ['rif_cup','rif_cig','rif_documento','rif_data','rif_commessa'].forEach(k => { if (corpo[k] == null) delete corpo[k]; }); await fvPatch('fatture_vendita', it.promuoviId, corpo); }
       else {
@@ -8183,8 +8209,8 @@ function selectCliente(id) {
   selectedClienteId = id; renderClienti();
   const c = clienti.find(x => x.id === id); if (!c) return;
   const fatt = fattureVendita.filter(f => f.cliente_id === id && !f.bozza);
-  const tot = fatt.reduce((a, f) => a + fvNum(f.totale), 0), imp = fatt.reduce((a, f) => a + fvNum(f.imponibile), 0);
-  const inc = fatt.filter(f => f.stato === 'INCASSATA').reduce((a, f) => a + fvNum(f.totale), 0);
+  const tot = fatt.reduce((a, f) => a + fvInc(f), 0), imp = fatt.reduce((a, f) => a + fvNum(f.imponibile), 0);
+  const inc = fatt.filter(f => f.stato === 'INCASSATA').reduce((a, f) => a + fvInc(f), 0);
   const campo = (l, v) => `<div><div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3)">${l}</div><div style="font-size:13px;margin-top:2px">${ragibEsc(v || '—')}</div></div>`;
   const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px';
   document.getElementById('clienteDetail').innerHTML = `<div style="padding:24px 28px;max-width:900px">
