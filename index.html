@@ -7705,8 +7705,9 @@ async function elaboraImportVendita(files) {
     const it = { file, ok: false, motivo: '' };
     try {
       const xml = estraiXmlFattura(await file.text());
-      const d = parseFatturaXML(xml);
+      const d = parseFatturaXML(xml, file.name);
       if (!d.fornitore.startsWith('⚠')) { it.motivo = 'È una fattura di acquisto (cedente diverso da RESEXTENSA): va in Fatture di Acquisto'; }
+      else if (!d.numero || !d.data) { it.motivo = 'Fattura incompleta (bozza?): ' + (!d.numero ? 'numero' : 'data') + ' mancante nel file — inserirla a mano con "+ Nuova" quando è emessa'; }
       else {
         const nc = d.tipoDoc === 'TD04' ? -1 : 1;
         const piva = /^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(d.cliente_piva || '') ? '' : (d.cliente_piva || '');
@@ -8073,7 +8074,7 @@ function renderFattureTable() {
 }
 
 // ── Parsing FatturaPA XML ────────────────────────────────────────────────────
-function parseFatturaXML(xmlText) {
+function parseFatturaXML(xmlText, fileName) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xmlText, 'application/xml');
   const get = (parent, tag) => parent.getElementsByTagName(tag)[0]?.textContent?.trim() || '';
@@ -8089,8 +8090,13 @@ function parseFatturaXML(xmlText) {
   const cognomeForn = cedente ? get(cedente, 'Cognome') : '';
   const piva_cedente = cedente ? (get(cedente,'IdCodice') || get(cedente,'CodiceFiscale')) : '';
 
-  // Se il cedente è ResExtensa → fattura di vendita (attiva), non di acquisto
-  const isFatturaVendita = piva_cedente === PIVA_RESEXTENSA;
+  // Se il cedente è ResExtensa → fattura di vendita (attiva), non di acquisto.
+  // Confronto tollerante: ignora prefisso IT, spazi, maiuscole; controlla tutti gli IdCodice/CodiceFiscale del cedente;
+  // se il cedente manca/è incompleto (bozze) si usa il nome file IT06024770726_... assegnato da SDI/Agenzia.
+  const _n = x => (x||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/^IT(?=\d{11}$)/,'');
+  const _ced = cedente ? [...cedente.getElementsByTagName('IdCodice'), ...cedente.getElementsByTagName('CodiceFiscale')].map(e=>_n(e.textContent)) : [];
+  const _daNome = !!fileName && /^IT0?6024770726[_.]/i.test(fileName.split('/').pop()) && !_ced.some(v=>v && v!==PIVA_RESEXTENSA);
+  const isFatturaVendita = _ced.includes(PIVA_RESEXTENSA) || _daNome;
 
   let fornitore, piva_forn, cf_forn, sede_forn, telefono_forn, email_forn, regime_forn;
 
