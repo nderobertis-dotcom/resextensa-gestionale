@@ -8043,7 +8043,7 @@ async function rdEliminaScaduti() {
 async function rdNuovoLink(contactId) {
   if (userRole !== 'admin') return;
   const c = contactId != null ? contacts.find(x => x.id === contactId) : null;
-  if (c) return rdCrea(c._sb_id, `${c.cognome} ${c.nome}`.trim(), c.email, c.telefono);
+  if (c) return rdCrea(c._sb_id, `${c.cognome} ${c.nome}`.trim(), c.email, c.telefono, `${c.nome} ${c.cognome}`.trim());
   rdModal(`<div class="modal-title">📨 Nuovo link per un nuovo nominativo</div>
     <div style="font-size:12px;color:var(--text3);margin-bottom:12px">Il nominativo non è ancora in Rubrica: dopo la compilazione potrai creare la scheda con un clic.</div>
     <div class="modal-label">Nome e cognome *</div><input class="edit-input" id="rdNome" placeholder="es. Mario Rossi">
@@ -8051,7 +8051,9 @@ async function rdNuovoLink(contactId) {
     <div class="modal-actions"><button class="btn-secondary" onclick="rdApriElenco()">Indietro</button><button class="btn-new" onclick="rdCreaNuovo()">Crea link</button></div>`, 520);
 }
 function rdCreaNuovo() { const n = document.getElementById('rdNome').value.trim(); if (!n) { showToast('Inserisci il nominativo', 'error'); return; } rdCrea(null, n, document.getElementById('rdMail').value.trim(), ''); }
-async function rdCrea(rubricaId, nominativo, email, tel) {
+// "DE ROBERTIS" -> "De Robertis", "D'AMICO" -> "D'Amico"
+const rdMaiuscoloIniziale = t => String(t || '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+async function rdCrea(rubricaId, nominativo, email, tel, saluto) {
   try {
     await rdCarica();
     if (rubricaId) for (const o of raccolte.filter(r => r.rubrica_id === rubricaId && r.stato === 'INVIATO')) await fvPatch('raccolta_dati', o.id, { stato: 'ANNULLATO' });
@@ -8059,8 +8061,9 @@ async function rdCrea(rubricaId, nominativo, email, tel) {
     const x = await sbFetch('/rest/v1/raccolta_dati', { method: 'POST', prefer: 'return=minimal', body: JSON.stringify({ rubrica_id: rubricaId, nominativo, token_hash: hash, scade_il: new Date(Date.now() + RD_GIORNI * 864e5).toISOString(), creato_da: userEmail || '' }) });
     if (!x.ok) throw new Error(await x.text());
     const link = new URL('raccolta.html', location.href).href.split('?')[0] + '?t=' + token;
-    const nome = nominativo.split(' ')[0] || nominativo;
-    const testo = `Ciao ${nome}, per completare la tua scheda ResExtensa compila questo modulo (ci vogliono pochi minuti; serve un documento di identità e la tua firma). Il link vale ${RD_GIORNI} giorni ed è personale: ${link}`;
+    const nomeCompleto = rdMaiuscoloIniziale(saluto || nominativo);
+    const scad = new Date(Date.now() + RD_GIORNI * 864e5).toLocaleDateString('it-IT');
+    const testo = `Ciao ${nomeCompleto} 👋\n\nSono ResExtensa: stiamo raccogliendo in un unico posto i dati anagrafici di tutti i collaboratori, così non dovrai più rimandare i documenti a ogni progetto.\n\nTi chiedo di compilare il modulo (3-4 minuti, va bene anche dal telefono):\n• dati anagrafici e di contatto\n• foto del documento d'identità (fronte e retro)\n• firma con il dito\n\n🔒 Il link è personale, si può usare una sola volta ed è valido fino al ${scad}. I dati sono visibili solo all'amministrazione.\n\n👉 ${link}\n\nGrazie!\nResExtensa`;
     rdModal(`<div class="modal-title">📨 Link creato — ${ragibEsc(nominativo)}</div>
       <div style="font-size:12px;color:var(--cessato);margin-bottom:8px"><b>Copialo ora:</b> per sicurezza il link non viene salvato e non potrai rivederlo. Se lo perdi, ne crei uno nuovo (il precedente viene annullato).</div>
       <input class="edit-input" id="rdLink" readonly value="${ragibEsc(link)}" onclick="this.select()" style="font-family:'DM Mono',monospace;font-size:11px">
