@@ -485,9 +485,6 @@ if (typeof SUPABASE_URL === 'undefined') {
     <button class="tab-btn" id="tab-spettacoli" onclick="switchTab('spettacoli')">
       <img src="resextensa_logo.png" style="height:18px;width:auto;vertical-align:middle;margin-right:4px" alt=""> Spettacoli & Calendario
     </button>
-    <button class="tab-btn" id="tab-compagnie" onclick="switchTab('compagnie')">
-      🏢 Compagnie
-    </button>
     <button class="tab-btn" id="tab-contratti" onclick="switchTab('contratti')">
       📋 Verifica Contratti
     </button>
@@ -536,10 +533,6 @@ if (typeof SUPABASE_URL === 'undefined') {
       <button class="home-nav-btn" onclick="switchTab('spettacoli')">
         <span class="home-nav-icon">🎭</span>
         <div><div class="home-nav-label">Spettacoli</div><div class="home-nav-sub">Calendario e rappresentazioni</div></div>
-      </button>
-      <button class="home-nav-btn" onclick="switchTab('compagnie')">
-        <span class="home-nav-icon">🏢</span>
-        <div><div class="home-nav-label">Compagnie</div><div class="home-nav-sub">Partner e produzioni</div></div>
       </button>
       <button class="home-nav-btn" onclick="switchTab('teatri')">
         <span class="home-nav-icon">🎭</span>
@@ -594,13 +587,6 @@ if (typeof SUPABASE_URL === 'undefined') {
           <div class="home-card-title">Spettacoli & Calendario</div>
           <div class="home-card-desc">Tutti gli spettacoli in produzione con i componenti assegnati. Calendario rappresentazioni in vista lista o griglia mensile, con data, luogo e teatro.</div>
           <div class="home-card-footer" id="hc-spettacoli">— spettacoli</div>
-        </div>
-
-        <div class="home-card" onclick="switchTab('compagnie')">
-          <div class="home-card-icon">🏢</div>
-          <div class="home-card-title">Compagnie</div>
-          <div class="home-card-desc">Rubrica delle compagnie teatrali partner. Dati fiscali, sedi legale e organizzativa, legale rappresentante e referente operativo.</div>
-          <div class="home-card-footer" id="hc-compagnie">— compagnie</div>
         </div>
 
         <div class="home-card" onclick="switchTab('contratti')">
@@ -712,36 +698,6 @@ if (typeof SUPABASE_URL === 'undefined') {
   </div>
 
   <!-- TAB COMPAGNIE -->
-  <div id="panel-compagnie" style="display:none;height:calc(100vh - 128px);overflow:hidden;flex-direction:column">
-    <!-- Topbar statistiche compagnie -->
-    <div class="section-stats-bar">
-      <div class="header-stats">
-        <div class="stat"><div class="stat-n" id="stat-comp-tot">—</div><div class="stat-l">Compagnie</div></div>
-        <div class="stat"><div class="stat-n" id="stat-comp-citta">—</div><div class="stat-l">Città diverse</div></div>
-        <div class="stat"><div class="stat-n" id="stat-comp-piva">—</div><div class="stat-l">Con P.IVA</div></div>
-        <div class="stat"><div class="stat-n" id="stat-comp-ref">—</div><div class="stat-l">Con Referente</div></div>
-      </div>
-    </div>
-    <div style="display:flex;flex:1;overflow:hidden">
-      <div id="compagnie-sidebar" style="width:240px;min-width:240px;border-right:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;flex-shrink:0">
-        <div style="padding:12px;border-bottom:1px solid var(--border)">
-          <div class="search-wrap">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-            <input type="search" class="search-input" id="compSearchInput" placeholder="Cerca compagnia…" oninput="renderCompagnieList()">
-          </div>
-        </div>
-        <div class="contact-list" id="compagnieList"></div>
-      </div>
-      <div id="compagnieDetail" style="flex:1;overflow:auto;background:var(--bg);min-width:0">
-        <div class="empty-state">
-          <div class="empty-icon">🏢</div>
-          <div class="empty-title">Seleziona una compagnia</div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- TAB VERIFICA CONTRATTI -->
   <div id="panel-contratti" style="display:none;height:calc(100vh - 128px);overflow-y:auto;background:var(--bg)">
     <div id="contrattiPanel" style="padding:24px;max-width:1400px;margin:0 auto"></div>
   </div>
@@ -4012,14 +3968,13 @@ async function saveCalendarioToSheets() {
 }
 
 function switchTab(tab) {
-  ['home','rubrica','spettacoli','compagnie','contratti','teatri','agibilita','riepilogo-agib','c1'].forEach(t => {
+  ['home','rubrica','spettacoli','contratti','teatri','agibilita','riepilogo-agib','c1'].forEach(t => {
     const el = document.getElementById('tab-'+t);
     if (el) el.classList.toggle('active', t===tab);
   });
   document.getElementById('panel-home').style.display = tab==='home' ? 'flex' : 'none';
   document.getElementById('panel-rubrica').style.display = tab==='rubrica' ? 'flex' : 'none';
   document.getElementById('panel-spettacoli').style.display = tab==='spettacoli' ? 'block' : 'none';
-  document.getElementById('panel-compagnie').style.display = tab==='compagnie' ? 'flex' : 'none';
   document.getElementById('panel-contratti').style.display = tab==='contratti' ? 'block' : 'none';
   document.getElementById('panel-teatri').style.display = tab==='teatri' ? 'flex' : 'none';
   document.getElementById('panel-fatture').style.display = tab==='fatture' ? 'flex' : 'none';
@@ -4032,7 +3987,6 @@ function switchTab(tab) {
   document.getElementById('panel-riepilogo-agib').style.display = tab==='riepilogo-agib' ? 'flex' : 'none';
   document.getElementById('panel-c1').style.display = tab==='c1' ? 'flex' : 'none';
   if (tab==='spettacoli') loadCalendario().then(()=>renderSpettacoli());
-  if (tab==='compagnie') loadCompagnie();
   if (tab==='contratti') loadVerificaContratti();
   if (tab==='teatri') loadTeatri();
   if (tab==='fatture') loadFatture();
@@ -8292,7 +8246,15 @@ function selectCliente(id) {
     <table style="border-collapse:collapse;width:100%"><thead><tr style="border-bottom:2px solid var(--border);font-size:10px;text-transform:uppercase;color:var(--text3)"><th style="padding:6px 8px;text-align:left">N°</th><th style="padding:6px 8px;text-align:left">Data</th><th style="padding:6px 8px;text-align:left">Spettacolo</th><th style="padding:6px 8px;text-align:right">Totale</th><th style="padding:6px 8px;text-align:left">Stato</th></tr></thead><tbody>
     ${fatt.map(f => `<tr style="cursor:pointer" onclick="openFatturaVenditaModal('${f.id}')"><td style="${td}">${ragibEsc(f.numero)}</td><td style="${td}">${fvData(f.data_fattura)}</td><td style="${td}">${ragibEsc(f.spettacolo || '')}</td><td style="${td};text-align:right">${fvEuro(f.totale)}</td><td style="${td}">${f.stato === 'INCASSATA' ? '<span style="color:var(--attivo)">✔ Incassata</span>' : '<span style="color:var(--cessato)">Da incassare</span>'}</td></tr>`).join('')
       || `<tr><td colspan="5" style="padding:18px;text-align:center;color:var(--text3);font-size:12px">Nessuna fattura emessa a questo cliente</td></tr>`}
-    </tbody></table></div>`;
+    </tbody></table>
+    <div style="border-top:1px solid var(--border);padding-top:20px;margin-top:22px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);font-weight:600">Contratti</div>
+        ${fvIsAdmin() ? `<div><input type="file" id="cli-upload-input-${c.id}" multiple accept=".pdf,.doc,.docx" style="display:none" onchange="uploadContrattiCli(this,'${c.id}','${(c.ragione_sociale || '').replace(/'/g, "\\'")}')"><button class="btn-new" style="font-size:11px;padding:5px 12px" onclick="document.getElementById('cli-upload-input-${c.id}').click()">↑ Carica contratto</button></div>` : ''}
+      </div>
+      <div id="cli-contratti-${c.id}"><span style="color:var(--text3);font-size:12px">🔍 Caricamento…</span></div>
+    </div></div>`;
+  caricaContrattiCliente(c.id, c.ragione_sociale || '');
 }
 
 const CL_CAMPI = [['ragione_sociale', 'Ragione sociale *', 'text', true], ['tipo', 'Tipo', 'sel', false, ['AZIENDA', 'ENTE PUBBLICO', 'PRIVATO']], ['stato', 'Stato', 'sel', false, ['ATTIVO', 'INATTIVO']],
@@ -9550,6 +9512,117 @@ function esportaFattureCSV() {
 
 // ─── CONTRATTI FORNITORI ──────────────────────────────────────────────────────
 // I contratti vengono salvati in una sottocartella "FORN_<id>" dentro DRIVE_CONTRATTI_FOLDER
+
+// ── Contratti del cliente (cartelle CLI_<id> in DRIVE_CONTRATTI_FOLDER) ──
+async function trovaCreaCartellaCliente(cliId, ragioneSociale) {
+  const nome = `CLI_${cliId}`;
+  const q = encodeURIComponent(`'${DRIVE_CONTRATTI_FOLDER}' in parents and mimeType='application/vnd.google-apps.folder' and name='${nome}' and trashed=false`);
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`, {
+    headers: { Authorization: 'Bearer ' + accessToken }
+  });
+  const d = await r.json();
+  if (d.files?.length) return d.files[0].id;
+  // Crea cartella
+  const r2 = await fetch('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: nome, mimeType: 'application/vnd.google-apps.folder', parents: [DRIVE_CONTRATTI_FOLDER] })
+  });
+  const d2 = await r2.json();
+  return d2.id;
+}
+
+async function caricaContrattiCliente(cliId, ragioneSociale) {
+  const box = document.getElementById(`cli-contratti-${cliId}`);
+  if (!box) return;
+  try {
+    const nome = `CLI_${cliId}`;
+    const q = encodeURIComponent(`'${DRIVE_CONTRATTI_FOLDER}' in parents and mimeType='application/vnd.google-apps.folder' and name='${nome}' and trashed=false`);
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`, {
+      headers: { Authorization: 'Bearer ' + accessToken }
+    });
+    const d = await r.json();
+    if (!d.files?.length) {
+      box.innerHTML = '<span style="color:var(--text3);font-size:12px;font-style:italic">Nessun contratto caricato</span>';
+      return;
+    }
+    const folderId = d.files[0].id;
+    const q2 = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+    const r2 = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q2}&fields=files(id,name,mimeType,size,modifiedTime)&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=name`, {
+      headers: { Authorization: 'Bearer ' + accessToken }
+    });
+    const d2 = await r2.json();
+    const files = d2.files || [];
+    if (!files.length) {
+      box.innerHTML = '<span style="color:var(--text3);font-size:12px;font-style:italic">Nessun contratto caricato</span>';
+      return;
+    }
+    box.innerHTML = files.map(file => {
+      const size = file.size ? (parseInt(file.size)/1024).toFixed(0) + ' KB' : '';
+      const icon = file.mimeType?.includes('pdf') ? '📄' : file.name.match(/\.docx?$/i) ? '📝' : '📎';
+      const datamod = new Date(file.modifiedTime).toLocaleDateString('it-IT');
+      const safeId = file.id;
+      const safeName = file.name.replace(/'/g,"\\'");
+      return `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:6px;margin-bottom:6px">
+        <span style="font-size:16px">${icon}</span>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${file.name}</div>
+          <div style="font-size:10px;color:var(--text3)">${size}${size?' · ':''}${datamod}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          <a href="https://drive.google.com/file/d/${safeId}/view" target="_blank" class="btn-export" style="font-size:11px;padding:4px 10px;text-decoration:none">👁 Visualizza</a>
+          <button class="btn-export" style="font-size:11px;padding:4px 10px" onclick="downloadDriveFile('${safeId}','${safeName}')">↓ Scarica</button>
+          ${userRole==='admin' ? `<button class="btn-danger" style="font-size:11px;padding:4px 8px" onclick="eliminaContrattiCli('${safeId}','${cliId}','${ragioneSociale.replace(/'/g,"\\'")}')">✕</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e) {
+    const box2 = document.getElementById(`cli-contratti-${cliId}`);
+    if (box2) box2.innerHTML = `<span style="color:var(--cessato);font-size:12px">Errore: ${e.message}</span>`;
+  }
+}
+
+async function uploadContrattiCli(input, cliId, ragioneSociale) {
+  const files = Array.from(input.files);
+  if (!files.length) return;
+  const box = document.getElementById(`cli-contratti-${cliId}`);
+  if (box) box.innerHTML = `<span style="color:var(--text2);font-size:12px">⏳ Caricamento ${files.length} file in corso…</span>`;
+  try {
+    const folderId = await trovaCreaCartellaCliente(cliId, ragioneSociale);
+    for (const file of files) {
+      const metadata = { name: file.name, parents: [folderId] };
+      const form = new FormData();
+      form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+      form.append('file', file);
+      const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + accessToken },
+        body: form
+      });
+      if (!r.ok) throw new Error(`Errore upload ${file.name}: ${r.status}`);
+    }
+    showToast(`${files.length} file caricati`, 'success');
+    input.value = '';
+    await caricaContrattiCliente(cliId, ragioneSociale);
+  } catch(e) {
+    showToast('Errore upload: ' + e.message, 'error');
+    await caricaContrattiCliente(cliId, ragioneSociale);
+  }
+}
+
+async function eliminaContrattiCli(fileId, cliId, ragioneSociale) {
+  if (!confirm('Eliminare definitivamente questo contratto?')) return;
+  try {
+    await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?supportsAllDrives=true`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer ' + accessToken }
+    });
+    showToast('Contratto eliminato', 'success');
+    await caricaContrattiCliente(cliId, ragioneSociale);
+  } catch(e) {
+    showToast('Errore eliminazione: ' + e.message, 'error');
+  }
+}
 
 async function trovaCreaCartellaFornitore(fornId, ragioneSociale) {
   const nome = `FORN_${fornId}`;
