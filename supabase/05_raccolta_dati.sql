@@ -31,3 +31,6 @@ create policy gest_raccolta_dati_all on storage.objects for all to authenticated
 
 -- Campi documento in Rubrica (migration "rubrica_doc_scadenza_rilasciato")
 alter table public.rubrica add column if not exists doc_scadenza text not null default '', add column if not exists doc_rilasciato_da text not null default '';
+
+-- PDF firmato salvato su Drive (migration "raccolta_dati_pdf_drive")
+alter table public.raccolta_dati add column if not exists pdf_drive_id text, add column if not exists pdf_drive_cartella text;

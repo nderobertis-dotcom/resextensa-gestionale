@@ -8098,7 +8098,8 @@ async function rdRevisiona(id) {
     <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);margin:16px 0 8px">Allegati e firma</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap">${anteprime}${firmaUrl ? `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;width:170px;font-size:11px"><img src="${firmaUrl}" style="width:100%;height:110px;object-fit:contain;background:#fff"><div style="margin-top:4px;font-weight:600">Firma</div></div>` : ''}</div>
     <div class="modal-actions" style="flex-wrap:wrap"><button class="btn-secondary" onclick="rdApriElenco()">← Elenco</button>
-      <button class="btn-export" onclick="rdStampa('${r.id}')">🖨 PDF scheda firmata</button>
+      <button class="btn-export" onclick="rdStampa('${r.id}')">🖨 Stampa</button>
+      ${r.pdf_drive_id ? `<a class="btn-export" style="text-decoration:none" target="_blank" href="https://drive.google.com/file/d/${r.pdf_drive_id}/view">📁 Apri PDF su Drive</a><button class="btn-secondary" onclick="if(confirm('Il PDF è già su Drive. Crearne una nuova copia?'))rdSalvaPdfDrive('${r.id}').then(()=>rdRevisiona('${r.id}'))">↻ Rigenera</button>` : `<button class="btn-export" onclick="rdSalvaPdfDrive('${r.id}').then(()=>rdRevisiona('${r.id}'))">📁 Salva PDF su Drive</button>`}
       ${all.some(a => /^documento/.test(a.kind)) ? `<button class="btn-danger" onclick="rdEliminaDocumenti('${r.id}').then(()=>rdRevisiona('${r.id}'))">🗑 Elimina copie documento</button>` : ''}
       ${c ? `<button class="btn-new" onclick="rdApplica('${r.id}')">✔ Applica i campi selezionati</button>` : `<button class="btn-new" onclick="rdCreaScheda('${r.id}')">➕ Crea scheda in Rubrica</button>`}</div>`, 860);
 }
@@ -8110,7 +8111,8 @@ async function rdApplica(id) {
   await saveContactToSheets(c);
   await fvPatch('raccolta_dati', id, { stato: 'APPLICATO' });
   renderList(); if (selectedId === c.id) renderDetail(c);
-  showToast(`${sel.length} campi aggiornati in Rubrica`, 'success'); rdAggiornaBadge(); rdRevisiona(id);
+  showToast(`${sel.length} campi aggiornati in Rubrica`, 'success'); rdAggiornaBadge();
+  await rdSalvaPdfDrive(id, true); rdRevisiona(id);
 }
 async function rdCreaScheda(id) {
   const r = raccolte.find(x => x.id === id); if (!r) return;
@@ -8120,6 +8122,7 @@ async function rdCreaScheda(id) {
   await appendContactToSheets(c);
   if (!c._sb_id) { showToast('Scheda non creata', 'error'); return; }
   await fvPatch('raccolta_dati', id, { stato: 'APPLICATO', rubrica_id: c._sb_id });
+  r.rubrica_id = c._sb_id; await rdSalvaPdfDrive(id, true);
   populateFilters(); renderList(); updateStats(); rdAggiornaBadge(); rdChiudi(); switchTab('rubrica'); selectContact(c.id);
 }
 
@@ -8146,6 +8149,105 @@ async function rdStampa(id) {
   ${imgs}
   <script>var im=[].slice.call(document.images),n=im.length;function go(){setTimeout(function(){window.print()},400)}if(!n)go();im.forEach(function(i){if(i.complete){if(--n===0)go()}else{i.onload=i.onerror=function(){if(--n===0)go()}}})<\/script></body></html>`;
   win.document.open(); win.document.write(html); win.document.close();
+}
+
+// ── PDF firmato → cartella Drive del nominativo (stessa cartella dei contratti) ─────────
+function rdCaricaJsPdf() {
+  if (window.jspdf) return Promise.resolve();
+  return new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    s.onload = ok; s.onerror = () => ko(new Error('Libreria PDF non raggiungibile'));
+    document.head.appendChild(s);
+  });
+}
+// Scarica un'immagine e la ricodifica (JPEG per i documenti, PNG per la firma): ritorna dataURL + dimensioni
+async function rdImmagine(url, png) {
+  const blob = await (await fetch(url)).blob();
+  const src = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('Immagine non leggibile')); i.src = src; });
+    const cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    const cx = cv.getContext('2d'); if (!png) { cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); } cx.drawImage(img, 0, 0);
+    return { du: cv.toDataURL(png ? 'image/png' : 'image/jpeg', 0.85), w: cv.width, h: cv.height, fmt: png ? 'PNG' : 'JPEG' };
+  } finally { URL.revokeObjectURL(src); }
+}
+async function rdPdfBlob(r) {
+  await rdCaricaJsPdf();
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), d = r.dati || {};
+  const L = 15, W = 180, pulisci = t => String(t == null ? '' : t).replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-');
+  let y = 18;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(138, 109, 59); doc.text('RESEXTENSA Ass. Culturale - Bari', L, y);
+  doc.setFont('helvetica', 'normal'); doc.setTextColor(120); doc.text(pulisci(`Scheda dati anagrafici - ricevuta il ${fvData(r.ricevuto_il)}`), L + W, y, { align: 'right' });
+  doc.setDrawColor(138, 109, 59); doc.setLineWidth(0.6); doc.line(L, y + 3, L + W, y + 3); y += 14;
+  doc.setTextColor(30); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text(pulisci(r.nominativo), L, y); y += 9;
+  const campi = RD_CAMPI.filter(([k]) => d[k]);
+  for (let i = 0; i < campi.length; i += 2) {
+    let h = 0;
+    [campi[i], campi[i + 1]].forEach((cf, j) => {
+      if (!cf) return; const x = L + j * (W / 2 + 2);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(130); doc.text(cf[1].toUpperCase(), x, y);
+      doc.setFontSize(10); doc.setTextColor(30); const righe = doc.splitTextToSize(pulisci(rdMostra(cf[0], d[cf[0]])), W / 2 - 4);
+      doc.text(righe, x, y + 4.5); h = Math.max(h, righe.length * 4.5);
+    });
+    y += 5 + h + 3; if (y > 245) { doc.addPage(); y = 20; }
+  }
+  y += 4; if (y > 225) { doc.addPage(); y = 20; }
+  doc.setFontSize(9); doc.setTextColor(70);
+  const dich = doc.splitTextToSize("Il/la sottoscritto/a dichiara che i dati sopra riportati sono veritieri e dichiara di aver letto l'informativa sul trattamento dei dati personali (art. 13 GDPR), resa disponibile al momento della compilazione, prestando il proprio consenso.", W);
+  doc.text(dich, L, y); y += dich.length * 4.2 + 6;
+  doc.setDrawColor(200); doc.setLineWidth(0.3); doc.roundedRect(L, y, W, 38, 2, 2);
+  doc.setFontSize(7); doc.setTextColor(130); doc.text('FIRMA (SU SCHERMO)', L + 4, y + 6);
+  doc.setFontSize(9); doc.setTextColor(70); doc.text(pulisci(`Compilato online con link personale il ${fvData(r.ricevuto_il)}`), L + 4, y + 12);
+  if (r.firma_path) { const u = await rdUrl(r.firma_path); if (u) { const f = await rdImmagine(u, true), mw = 70, mh = 30, k = Math.min(mw / f.w, mh / f.h); doc.addImage(f.du, 'PNG', L + W - 4 - f.w * k, y + 4, f.w * k, f.h * k); } }
+  const non = [];
+  for (const a of (r.allegati || [])) {
+    if (!/^documento/.test(a.kind)) continue;
+    const u = a.mime.startsWith('image/') ? await rdUrl(a.path) : null;
+    if (!u) { non.push(a.nome); continue; }
+    const f = await rdImmagine(u, false), k = Math.min(W / f.w, 245 / f.h);
+    doc.addPage(); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(30);
+    doc.text(a.kind === 'documento_retro' ? 'Documento - retro' : a.kind === 'documento_fronte' ? 'Documento - fronte' : 'Documento', L, 18);
+    doc.addImage(f.du, 'JPEG', L, 24, f.w * k, f.h * k);
+  }
+  if (non.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120); doc.text(pulisci('Allegati non incorporati (PDF): ' + non.join(', ')), L, 288); }
+  return doc.output('blob');
+}
+async function rdCartellaNominativo(cognome, nome) {
+  const cg = cognome.trim().toUpperCase(), nm = nome.trim().toUpperCase(); let tok = '', cart = [];
+  const q = encodeURIComponent(`'${DRIVE_CONTRATTI_FOLDER}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  do {
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=1000&fields=nextPageToken,files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives${tok ? '&pageToken=' + encodeURIComponent(tok) : ''}`, { headers: { Authorization: 'Bearer ' + accessToken } });
+    if (!r.ok) throw new Error('Drive ha risposto ' + r.status); const j = await r.json(); cart.push(...(j.files || [])); tok = j.nextPageToken || '';
+  } while (tok);
+  // corrispondenza esatta "COGNOME NOME" / "NOME COGNOME", poi nome+cognome entrambi presenti (mai solo uno dei due: evita omonimie)
+  const f = cart.find(x => { const n = x.name.toUpperCase().trim(); return n === `${cg} ${nm}` || n === `${nm} ${cg}`; }) || cart.find(x => { const n = x.name.toUpperCase(); return n.includes(cg) && n.includes(nm); });
+  return f ? f.id : await creaCartellaDrive(`${cognome.trim()} ${nome.trim()}`, DRIVE_CONTRATTI_FOLDER);
+}
+// Genera il PDF e lo carica nella cartella Drive del nominativo; salva l'id su raccolta_dati
+async function rdSalvaPdfDrive(id, auto) {
+  const r = raccolte.find(x => x.id === id); if (!r || !r.dati) return null;
+  if (auto && r.pdf_drive_id) return r.pdf_drive_id;
+  if (!accessToken) { if (!auto) showToast('Collega Google per salvare su Drive', 'error'); return null; }
+  try {
+    showToast('Creo il PDF e lo salvo su Drive…', 'info');
+    const c = r.rubrica_id ? contacts.find(x => x._sb_id === r.rubrica_id) : null;
+    const cognome = (c?.cognome || r.dati.cognome || '').trim(), nome = (c?.nome || r.dati.nome || '').trim();
+    if (!cognome) throw new Error('cognome mancante');
+    const blob = await rdPdfBlob(r), cartella = await rdCartellaNominativo(cognome, nome);
+    const dt = (r.ricevuto_il || new Date().toISOString()).slice(0, 10), nomeFile = `Scheda dati firmata ${cognome.toUpperCase()} ${nome.toUpperCase()} ${dt}.pdf`.replace(/\s+/g, ' ');
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name: nomeFile, parents: [cartella], mimeType: 'application/pdf' })], { type: 'application/json' }));
+    form.append('file', blob);
+    const up = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name', { method: 'POST', headers: { Authorization: 'Bearer ' + accessToken }, body: form });
+    if (!up.ok) { const e = await up.json().catch(() => ({})); throw new Error('Drive: ' + (e.error?.message || up.status)); }
+    const f = await up.json();
+    await fvPatch('raccolta_dati', id, { pdf_drive_id: f.id, pdf_drive_cartella: cartella });
+    r.pdf_drive_id = f.id; r.pdf_drive_cartella = cartella;
+    showToast('PDF firmato salvato nella cartella Drive di ' + nomeFile.split(' ').slice(3, -1).join(' '), 'success');
+    if (selectedId && c && c.id === selectedId) { try { cercaContrattiContatto(c.cognome, c.nome, c.id); } catch (e) {} }
+    return f.id;
+  } catch (e) { showToast('PDF su Drive non salvato: ' + e.message, 'error'); return null; }
 }
 
 // ── Stampa / PDF fattura di vendita (facsimile "copia di cortesia") ──────────

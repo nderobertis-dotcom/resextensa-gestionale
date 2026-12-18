@@ -52,6 +52,27 @@ const CAMPI: Record<string, { max: number; req?: boolean; re?: RegExp }> = {
   carta_freccia: { max: 40 }, iban: { max: 34, re: /^([A-Z]{2}\d{2}[A-Z0-9]{11,30})?$/ }, istituto_bancario: { max: 100 }, intestatario_conto: { max: 100 },
 };
 
+// Avviso email (opzionale): serve il secret RESEND_API_KEY. Non contiene dati personali, solo il nome.
+// Con l'account Resend gratuito e senza dominio verificato si puo' scrivere solo all'indirizzo con cui ci si e' registrati.
+async function avvisa(nominativo: string) {
+  const key = Deno.env.get('RESEND_API_KEY');
+  if (!key) return;
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+  try {
+    await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(6000),
+      body: JSON.stringify({
+        from: 'ResExtensa Gestionale <onboarding@resend.dev>',
+        to: [Deno.env.get('NOTIFICA_EMAIL') || 'nderobertis@gmail.com'],
+        subject: `Modulo dati ricevuto: ${nominativo}`,
+        html: `<p><b>${esc(nominativo)}</b> ha compilato il modulo dati.</p><p>Apri il gestionale, Rubrica &rarr; <b>Raccolta dati</b> per rivedere e applicare i dati.</p>`,
+      }),
+    });
+  } catch (_e) { /* l'avviso non deve mai far fallire l'invio */ }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
   const url = new URL(req.url);
@@ -124,6 +145,7 @@ Deno.serve(async (req) => {
 
       const { error: e3 } = await sb.from('raccolta_dati').update({ dati: puliti, allegati: caricati, firma_path: firmaPath }).eq('id', l.id);
       if (e3) { await ripristina(); return json(req, { errore: 'Errore nel salvataggio, riprova' }, 500); }
+      await avvisa(l.nominativo);
       return json(req, { ok: true });
     }
     return json(req, { errore: 'Metodo non supportato' }, 405);
