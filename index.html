@@ -2033,6 +2033,8 @@ const FIELDS = [
   { key:'indirizzo', label:'Indirizzo' },
   { key:'doc_tipo', label:'Tipo documento', type:'select', opts:["","CARTA D'IDENTITÀ","PATENTE","PASSAPORTO"] },
   { key:'doc_num', label:'Numero documento' },
+  { key:'doc_scadenza', label:'Scadenza documento', type:'date' },
+  { key:'doc_rilasciato_da', label:'Documento rilasciato da' },
   { key:'carta_freccia', label:'Numero CartaFreccia' },
   { key:'iban', label:'IBAN', full:true },
   { key:'intestatario_conto', label:'Intestatario conto', full:true },
@@ -2277,6 +2279,9 @@ function rubricaRowToContact(row, numericId) {
   Object.keys(COL).forEach(k => { c[k] = toUpperField(k, row[k] || ''); });
   // sesso non è in COL (non viene da Sheets): lo leggiamo direttamente da Supabase
   c.sesso = row.sesso || '';
+  // doc_scadenza / doc_rilasciato_da: solo Supabase (non sono colonne del foglio)
+  c.doc_scadenza = row.doc_scadenza || '';
+  c.doc_rilasciato_da = toUpperField('doc_rilasciato_da', row.doc_rilasciato_da || '');
   return c;
 }
 
@@ -2468,6 +2473,8 @@ function contactToSupabasePayload(c) {
   Object.keys(COL).forEach(k => { p[k] = toUpperField(k, c[k] || '') || ''; });
   // sesso non è in COL ma va salvato su Supabase (può essere impostato manualmente)
   p.sesso = c.sesso || sessoFromCF(c.codice_fiscale) || '';
+  p.doc_scadenza = c.doc_scadenza || '';
+  p.doc_rilasciato_da = toUpperField('doc_rilasciato_da', c.doc_rilasciato_da || '') || '';
   return p;
 }
 
@@ -3224,6 +3231,8 @@ function renderDetail(c) {
       <div class="fields-grid">
         <div class="field"><div class="field-label">Tipo</div>${val(c.doc_tipo)}</div>
         <div class="field"><div class="field-label">Numero</div>${val(c.doc_num)}</div>
+        <div class="field"><div class="field-label">Scadenza</div>${c.doc_scadenza ? (() => { const sc = new Date(c.doc_scadenza + 'T23:59:59'), gg = Math.ceil((sc - new Date()) / 86400000); const st = isNaN(sc) ? '' : gg < 0 ? ' <span style="color:#ef4444;font-weight:600">· SCADUTO</span>' : gg <= 60 ? ' <span style="color:#f59e0b;font-weight:600">· scade tra ' + gg + ' gg</span>' : ''; return `<span class="field-value">${fvData(c.doc_scadenza)}${st}</span>`; })() : '<span class="field-value empty">—</span>'}</div>
+        <div class="field"><div class="field-label">Rilasciato da</div>${val(c.doc_rilasciato_da)}</div>
       </div>
     </div>
     <div class="section"><div class="section-title">Dati bancari</div>
@@ -7946,9 +7955,9 @@ async function fvRileggiXml() {
 
 // ── RACCOLTA DATI ANAGRAFICI: modulo online con link personale (raccolta.html) ──────────
 const RD_CAMPI = [['cognome', 'Cognome'], ['nome', 'Nome'], ['sesso', 'Sesso'], ['data_nascita', 'Data di nascita'], ['luogo_nascita', 'Luogo di nascita'], ['codice_fiscale', 'Codice fiscale'],
-  ['citta_residenza', 'Città di residenza'], ['indirizzo', 'Indirizzo'], ['telefono', 'Cellulare'], ['email', 'Email'], ['pec', 'PEC'], ['doc_tipo', 'Tipo documento'], ['doc_num', 'N° documento'],
+  ['citta_residenza', 'Città di residenza'], ['indirizzo', 'Indirizzo'], ['telefono', 'Cellulare'], ['email', 'Email'], ['pec', 'PEC'], ['doc_tipo', 'Tipo documento'], ['doc_num', 'N° documento'], ['doc_scadenza', 'Scadenza documento'], ['doc_rilasciato_da', 'Rilasciato da'],
   ['carta_freccia', 'CartaFRECCIA'], ['iban', 'IBAN'], ['istituto_bancario', 'Banca'], ['intestatario_conto', 'Intestatario conto']];
-const RD_SOLO_SCHEDA = [['doc_scadenza', 'Scadenza documento'], ['doc_rilasciato_da', 'Rilasciato da']];
+const RD_SOLO_SCHEDA = [];
 const RD_GIORNI = 14;
 let raccolte = [];
 
@@ -7962,7 +7971,7 @@ const rdToken = () => { const a = new Uint8Array(32); crypto.getRandomValues(a);
 async function rdHash(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 function rdNorm(k, v) {
   v = String(v == null ? '' : v).trim();
-  if (k === 'data_nascita') { const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (m) return `${m[3]}-${m[2]}-${m[1]}`; }
+  if (k === 'data_nascita' || k === 'doc_scadenza') { const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (m) return `${m[3]}-${m[2]}-${m[1]}`; }
   if (k === 'telefono') return v.replace(/\s+/g, '');
   return (k === 'email' || k === 'pec') ? v.toLowerCase() : v.toUpperCase();
 }

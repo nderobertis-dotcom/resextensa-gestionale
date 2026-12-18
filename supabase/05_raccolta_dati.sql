@@ -28,3 +28,6 @@ on conflict (id) do nothing;
 create policy gest_raccolta_dati_all on storage.objects for all to authenticated
   using (bucket_id = 'raccolta-dati' and (select public.is_gestionale_user()))
   with check (bucket_id = 'raccolta-dati' and (select public.is_gestionale_user()));
+
+-- Campi documento in Rubrica (migration "rubrica_doc_scadenza_rilasciato")
+alter table public.rubrica add column if not exists doc_scadenza text not null default '', add column if not exists doc_rilasciato_da text not null default '';
