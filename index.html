@@ -485,9 +485,6 @@ if (typeof SUPABASE_URL === 'undefined') {
     <button class="tab-btn" id="tab-spettacoli" onclick="switchTab('spettacoli')">
       <img src="resextensa_logo.png" style="height:18px;width:auto;vertical-align:middle;margin-right:4px" alt=""> Spettacoli & Calendario
     </button>
-    <button class="tab-btn" id="tab-contratti" onclick="switchTab('contratti')">
-      📋 Verifica Contratti
-    </button>
     <button class="tab-btn" id="tab-teatri" onclick="switchTab('teatri')">
       🎭 Teatri
     </button>
@@ -542,10 +539,6 @@ if (typeof SUPABASE_URL === 'undefined') {
         <span class="home-nav-icon">📑</span>
         <div><div class="home-nav-label">Agibilità</div><div class="home-nav-sub">Comunicazioni INPS/ENPALS</div></div>
       </button>
-      <button class="home-nav-btn" onclick="switchTab('contratti')">
-        <span class="home-nav-icon">📋</span>
-        <div><div class="home-nav-label">Verifica Contratti</div><div class="home-nav-sub">Stato firme per nominativo</div></div>
-      </button>
       <button class="home-nav-btn" onclick="switchTab('fornitori')">
         <span class="home-nav-icon">🛒</span>
         <div><div class="home-nav-label">Fornitori</div><div class="home-nav-sub">Beni e servizi</div></div>
@@ -589,14 +582,7 @@ if (typeof SUPABASE_URL === 'undefined') {
           <div class="home-card-footer" id="hc-spettacoli">— spettacoli</div>
         </div>
 
-        <div class="home-card" onclick="switchTab('contratti')">
-          <div class="home-card-icon">📋</div>
-          <div class="home-card-title">Verifica Contratti</div>
-          <div class="home-card-desc">Vista Kanban di tutti i contratti su Google Drive, distribuiti per stato: Redatto, Firma Scritturato/a, Firma Resextensa, Definitivo.</div>
-          <div class="home-card-footer" id="hc-contratti">Visualizza →</div>
-        </div>
-
-        <div class="home-card" onclick="switchTab('teatri')">
+<div class="home-card" onclick="switchTab('teatri')">
           <div class="home-card-icon">🎭</div>
           <div class="home-card-title">Teatri</div>
           <div class="home-card-desc">Rubrica delle strutture teatrali e venue. Nome, indirizzo, città e provincia per ogni teatro o spazio utilizzato da RESEXTENSA.</div>
@@ -698,11 +684,6 @@ if (typeof SUPABASE_URL === 'undefined') {
   </div>
 
   <!-- TAB COMPAGNIE -->
-  <div id="panel-contratti" style="display:none;height:calc(100vh - 128px);overflow-y:auto;background:var(--bg)">
-    <div id="contrattiPanel" style="padding:24px;max-width:1400px;margin:0 auto"></div>
-  </div>
-
-  <!-- TAB TEATRI -->
   <div id="panel-teatri" style="display:none;height:calc(100vh - 128px);overflow:hidden;flex-direction:column">
     <div class="section-stats-bar">
       <div class="header-stats">
@@ -886,6 +867,10 @@ if (typeof SUPABASE_URL === 'undefined') {
         style="padding:10px 20px;font-size:12px;font-family:inherit;border:none;border-bottom:2px solid transparent;background:none;color:var(--text3);cursor:pointer">
         🗂 Archivio contratti
       </button>
+      <button id="mod-view-verifica" onclick="switchModView('verifica')"
+        style="padding:10px 20px;font-size:12px;font-family:inherit;border:none;border-bottom:2px solid transparent;background:none;color:var(--text3);cursor:pointer">
+        🔍 Verifica Drive
+      </button>
     </div>
 
     <!-- VISTA: GENERA -->
@@ -962,6 +947,11 @@ if (typeof SUPABASE_URL === 'undefined') {
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- VISTA: VERIFICA DRIVE (ex sezione Verifica Contratti) -->
+    <div id="mod-panel-verifica" style="display:none;flex:1;overflow-y:auto;flex-direction:column;background:var(--bg)">
+      <div id="contrattiPanel" style="padding:24px;max-width:1400px;width:100%;margin:0 auto"></div>
     </div>
 
   </div>
@@ -3968,14 +3958,13 @@ async function saveCalendarioToSheets() {
 }
 
 function switchTab(tab) {
-  ['home','rubrica','spettacoli','contratti','teatri','agibilita','riepilogo-agib','c1'].forEach(t => {
+  ['home','rubrica','spettacoli','teatri','agibilita','riepilogo-agib','c1'].forEach(t => {
     const el = document.getElementById('tab-'+t);
     if (el) el.classList.toggle('active', t===tab);
   });
   document.getElementById('panel-home').style.display = tab==='home' ? 'flex' : 'none';
   document.getElementById('panel-rubrica').style.display = tab==='rubrica' ? 'flex' : 'none';
   document.getElementById('panel-spettacoli').style.display = tab==='spettacoli' ? 'block' : 'none';
-  document.getElementById('panel-contratti').style.display = tab==='contratti' ? 'block' : 'none';
   document.getElementById('panel-teatri').style.display = tab==='teatri' ? 'flex' : 'none';
   document.getElementById('panel-fatture').style.display = tab==='fatture' ? 'flex' : 'none';
   document.getElementById('panel-fatture-vendita').style.display = tab==='fatture-vendita' ? 'flex' : 'none';
@@ -3987,7 +3976,6 @@ function switchTab(tab) {
   document.getElementById('panel-riepilogo-agib').style.display = tab==='riepilogo-agib' ? 'flex' : 'none';
   document.getElementById('panel-c1').style.display = tab==='c1' ? 'flex' : 'none';
   if (tab==='spettacoli') loadCalendario().then(()=>renderSpettacoli());
-  if (tab==='contratti') loadVerificaContratti();
   if (tab==='teatri') loadTeatri();
   if (tab==='fatture') loadFatture();
   if (tab==='fatture-vendita' || tab==='clienti') caricaVendite();
@@ -5981,18 +5969,13 @@ let contratti = [];
 let selectedCtrId = null;
 
 function switchModView(view) {
-  const isGenera = view === 'genera';
-  document.getElementById('mod-panel-genera').style.display   = isGenera ? 'flex' : 'none';
-  document.getElementById('mod-panel-archivio').style.display = isGenera ? 'none' : 'flex';
-  const btnG = document.getElementById('mod-view-genera');
-  const btnA = document.getElementById('mod-view-archivio');
-  btnG.style.borderBottomColor = isGenera ? 'var(--accent)' : 'transparent';
-  btnG.style.color = isGenera ? 'var(--accent)' : 'var(--text3)';
-  btnG.style.fontWeight = isGenera ? '600' : '400';
-  btnA.style.borderBottomColor = !isGenera ? 'var(--accent)' : 'transparent';
-  btnA.style.color = !isGenera ? 'var(--accent)' : 'var(--text3)';
-  btnA.style.fontWeight = !isGenera ? '600' : '400';
-  if (!isGenera) loadContratti();
+  [['genera', 'flex'], ['archivio', 'flex'], ['verifica', 'flex']].forEach(([v, d]) => {
+    const pn = document.getElementById('mod-panel-' + v), bt = document.getElementById('mod-view-' + v), on = v === view;
+    if (pn) pn.style.display = on ? d : 'none';
+    if (bt) { bt.style.borderBottomColor = on ? 'var(--accent)' : 'transparent'; bt.style.color = on ? 'var(--accent)' : 'var(--text3)'; bt.style.fontWeight = on ? '600' : '400'; }
+  });
+  if (view === 'archivio') loadContratti();
+  if (view === 'verifica') loadVerificaContratti();
 }
 
 async function loadContratti() {
