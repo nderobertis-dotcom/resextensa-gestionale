@@ -632,6 +632,7 @@ if (typeof SUPABASE_URL === 'undefined') {
         <div class="stat"><div class="stat-n" id="stat-u25" style="color:#5a9a6a">—</div><div class="stat-l">Under 25</div></div>
         <div class="stat"><div class="stat-n" id="stat-o35" style="color:#9a6a3a">—</div><div class="stat-l">Over 35</div></div>
         <button id="rd-btn" class="btn-export" style="display:none;font-size:10px;padding:4px 8px;white-space:nowrap;margin-left:4px" onclick="rdApriElenco()">📨 Raccolta dati</button>
+        <span id="rd-legenda" style="display:none;font-size:10px;color:var(--text3);white-space:nowrap;margin-left:6px" title="Raccolta dati: simboli accanto al nome in elenco"><b style="color:var(--accent)">*</b> link inviato · <b style="color:#22c55e">**</b> modulo compilato</span>
         <button id="rubrica-migrate-btn" style="display:none;font-size:10px;padding:4px 8px;background:var(--warning,#f59e0b);color:#fff;border:none;border-radius:6px;cursor:pointer;white-space:nowrap;margin-left:8px" onclick="migrateRubricaToSupabase()" title="Importa rubrica da Sheets a Supabase (una tantum)">⬆ Migra</button>
         <button id="rubrica-backfill-btn" style="display:none;font-size:10px;padding:4px 8px;background:#6366f1;color:#fff;border:none;border-radius:6px;cursor:pointer;white-space:nowrap;margin-left:4px" onclick="backfillDataNascitaDaCF()" title="Recupera data di nascita dal Codice Fiscale per chi non ce l'ha">📅 Backfill nascita</button>
         <button id="rubrica-table-toggle" style="font-size:10px;padding:4px 8px;background:var(--surface2,#e5e7eb);color:var(--text1);border:1px solid var(--border);border-radius:6px;cursor:pointer;white-space:nowrap;margin-left:8px" onclick="toggleRubricaTabella()" title="Alterna vista schede / vista tabella completezza dati">☰ Tabella</button>
@@ -7988,6 +7989,7 @@ async function rdCarica() { const r = await sbFetch('/rest/v1/raccolta_dati?sele
 async function rdAggiornaBadge() {
   if (userRole !== 'admin') return;
   try { await rdCarica(); const n = raccolte.filter(r => r.stato === 'RICEVUTO').length, b = document.getElementById('rd-btn');
+    const lg = document.getElementById('rd-legenda'); if (lg) lg.style.display = '';
     if (b) { b.style.display = ''; b.textContent = '📨 Raccolta dati' + (n ? ` (${n} da rivedere)` : ''); }
     renderList(); } catch (e) {}
 }
