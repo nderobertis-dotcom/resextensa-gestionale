@@ -3100,6 +3100,14 @@ function filteredContacts() {
     return true;
   });
 }
+// Marcatore raccolta dati (solo admin): * link inviato, ** modulo compilato
+function rdMarcatore(c) {
+  if (userRole !== 'admin' || !c._sb_id || typeof raccolte === 'undefined' || !raccolte.length) return '';
+  const r = raccolte.filter(x => x.rubrica_id === c._sb_id && x.stato !== 'ANNULLATO').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+  if (!r) return '';
+  const risp = r.stato === 'RICEVUTO' || r.stato === 'APPLICATO';
+  return `<span title="${risp ? 'Ha compilato il modulo dati' + (r.stato === 'RICEVUTO' ? ' (da rivedere)' : '') : 'Link modulo dati inviato, in attesa di risposta'}" style="color:${risp ? '#22c55e' : 'var(--accent)'};font-weight:700;margin-left:4px">${risp ? '**' : '*'}</span>`;
+}
 function renderList() {
   const list = filteredContacts();
   const el = document.getElementById('contactList');
@@ -3109,7 +3117,7 @@ function renderList() {
     return `<div class="contact-item${active}" onclick="selectContact(${c.id})">
       ${avatarSmall(c)}
       <div class="contact-info">
-        <div class="contact-name">${c.cognome} ${c.nome}</div>
+        <div class="contact-name">${c.cognome} ${c.nome}${rdMarcatore(c)}</div>
         <div class="contact-meta">${sessoBadge(c.sesso||sessoFromCF(c.codice_fiscale))}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${meta}</span></div>
       </div>
     </div>`;
@@ -7980,7 +7988,8 @@ async function rdCarica() { const r = await sbFetch('/rest/v1/raccolta_dati?sele
 async function rdAggiornaBadge() {
   if (userRole !== 'admin') return;
   try { await rdCarica(); const n = raccolte.filter(r => r.stato === 'RICEVUTO').length, b = document.getElementById('rd-btn');
-    if (b) { b.style.display = ''; b.textContent = '📨 Raccolta dati' + (n ? ` (${n} da rivedere)` : ''); } } catch (e) {}
+    if (b) { b.style.display = ''; b.textContent = '📨 Raccolta dati' + (n ? ` (${n} da rivedere)` : ''); }
+    renderList(); } catch (e) {}
 }
 async function rdUrl(path, secs = 3600) {
   const r = await sbFetch('/storage/v1/object/sign/raccolta-dati/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'POST', body: JSON.stringify({ expiresIn: secs }) });
