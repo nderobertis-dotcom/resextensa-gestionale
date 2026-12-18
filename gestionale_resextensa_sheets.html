@@ -8147,13 +8147,15 @@ async function rdStampa(id) {
   const urls = await Promise.all(all.map(a => rdUrl(a.path))), firma = r.firma_path ? await rdUrl(r.firma_path) : null;
   const esc = ragibEsc, d = r.dati;
   const campi = [...RD_CAMPI, ...RD_SOLO_SCHEDA].filter(([k]) => d[k]).map(([k, l]) => `<div><div class="l">${l}</div><div class="v">${esc(rdMostra(k, d[k]))}</div></div>`).join('');
-  const imgs = all.map((a, i) => a.mime.startsWith('image/') && urls[i] ? `<div class="pg"><h2>${esc(a.kind.replace('documento_', 'Documento — ').replace('cv', 'Curriculum'))}</h2><img src="${urls[i]}"></div>` : `<p class="n">Allegato non incorporato: ${esc(a.nome)} (${esc(a.kind)}) — disponibile nel gestionale.</p>`).join('');
+  const docIdx = all.map((a, i) => i).filter(i => /^documento/.test(all[i].kind));
+  const imgs = `<div class="docs">${docIdx.filter(i => all[i].mime.startsWith('image/') && urls[i]).map(i => `<div class="dc"><div class="l">${esc(all[i].kind === 'documento_retro' ? 'Documento — retro' : all[i].kind === 'documento_fronte' ? 'Documento — fronte' : 'Documento')}</div><img src="${urls[i]}"></div>`).join('')}</div>` +
+    (all.some((a, i) => !docIdx.includes(i) || !a.mime.startsWith('image/') || !urls[i]) ? `<p class="n">Altri allegati non stampati (es. curriculum o PDF): disponibili nel gestionale.</p>` : '');
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scheda dati — ${esc(r.nominativo)}</title><style>
-  *{box-sizing:border-box}body{font-family:Helvetica,Arial,sans-serif;color:#222;font-size:11px;margin:0;padding:14mm 13mm}
+  *{box-sizing:border-box}body{font-family:Helvetica,Arial,sans-serif;color:#222;font-size:10.5px;margin:0;padding:11mm 13mm;max-height:296mm;overflow:hidden}
   .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #8a6d3b;padding-bottom:10px;margin-bottom:14px}.hd img{height:42px}.hd .d{text-align:right;font-size:9px;color:#666}
-  h1{font-size:20px;margin:0 0 2px}h2{font-size:13px;margin:0 0 8px}.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px 16px;margin:14px 0}.l{font-size:8px;text-transform:uppercase;letter-spacing:.08em;color:#888}.v{font-size:11px;margin-top:1px;word-break:break-word}
-  .firma{margin-top:22px;border:1px solid #ccc;border-radius:6px;padding:10px 14px;display:flex;justify-content:space-between;align-items:flex-end}.firma img{height:70px}
-  .pg{page-break-before:always}.pg img{max-width:100%;max-height:235mm;display:block}.n{font-size:10px;color:#666}@page{size:A4;margin:0}</style></head><body>
+  h1{font-size:20px;margin:0 0 2px}h2{font-size:13px;margin:0 0 8px}.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px 16px;margin:10px 0}.l{font-size:8px;text-transform:uppercase;letter-spacing:.08em;color:#888}.v{font-size:11px;margin-top:1px;word-break:break-word}
+  .firma{margin-top:14px;border:1px solid #ccc;border-radius:6px;padding:10px 14px;display:flex;justify-content:space-between;align-items:flex-end}.firma img{height:52px}
+  .docs{display:flex;gap:6mm;margin-top:16px;align-items:flex-start}.dc{flex:1 1 0;min-width:0}.dc img{width:100%;max-height:95mm;object-fit:contain;object-position:top left;display:block;border:1px solid #ddd;margin-top:3px}.n{font-size:9px;color:#666;margin-top:8px}@page{size:A4;margin:0}</style></head><body>
   <div class="hd"><img id="lg" src="${RX_LOGO}"><div class="d">RESEXTENSA Ass. Culturale — Bari<br>Scheda dati anagrafici<br>Ricevuta il ${fvData(r.ricevuto_il)}</div></div>
   <h1>${esc(r.nominativo)}</h1><div class="grid">${campi}</div>
   <div style="font-size:10px;color:#444">Il/la sottoscritto/a dichiara che i dati sopra riportati sono veritieri e dichiara di aver letto l'informativa sul trattamento dei dati personali (art. 13 GDPR), resa disponibile al momento della compilazione.</div>
@@ -8193,36 +8195,38 @@ async function rdPdfBlob(r) {
   doc.setFont('helvetica', 'normal'); doc.setTextColor(120); doc.text(pulisci(`Scheda dati anagrafici - ricevuta il ${fvData(r.ricevuto_il)}`), L + W, y, { align: 'right' });
   doc.setDrawColor(138, 109, 59); doc.setLineWidth(0.6); doc.line(L, y + 3, L + W, y + 3); y += 14;
   doc.setTextColor(30); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text(pulisci(r.nominativo), L, y); y += 9;
-  const campi = RD_CAMPI.filter(([k]) => d[k]);
-  for (let i = 0; i < campi.length; i += 2) {
+  const campi = RD_CAMPI.filter(([k]) => d[k]), CW = W / 3;
+  for (let i = 0; i < campi.length; i += 3) {
     let h = 0;
-    [campi[i], campi[i + 1]].forEach((cf, j) => {
-      if (!cf) return; const x = L + j * (W / 2 + 2);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(130); doc.text(cf[1].toUpperCase(), x, y);
-      doc.setFontSize(10); doc.setTextColor(30); const righe = doc.splitTextToSize(pulisci(rdMostra(cf[0], d[cf[0]])), W / 2 - 4);
-      doc.text(righe, x, y + 4.5); h = Math.max(h, righe.length * 4.5);
+    campi.slice(i, i + 3).forEach((cf, j) => {
+      const x = L + j * CW;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(130); doc.text(cf[1].toUpperCase(), x, y);
+      doc.setFontSize(9); doc.setTextColor(30); const righe = doc.splitTextToSize(pulisci(rdMostra(cf[0], d[cf[0]])), CW - 4);
+      doc.text(righe, x, y + 4); h = Math.max(h, righe.length * 3.8);
     });
-    y += 5 + h + 3; if (y > 245) { doc.addPage(); y = 20; }
+    y += 4 + h + 3.5;
   }
-  y += 4; if (y > 225) { doc.addPage(); y = 20; }
-  doc.setFontSize(9); doc.setTextColor(70);
+  y += 2;
+  doc.setFontSize(8); doc.setTextColor(70);
   const dich = doc.splitTextToSize("Il/la sottoscritto/a dichiara che i dati sopra riportati sono veritieri e dichiara di aver letto l'informativa sul trattamento dei dati personali (art. 13 GDPR), resa disponibile al momento della compilazione, prestando il proprio consenso.", W);
-  doc.text(dich, L, y); y += dich.length * 4.2 + 6;
-  doc.setDrawColor(200); doc.setLineWidth(0.3); doc.roundedRect(L, y, W, 38, 2, 2);
-  doc.setFontSize(7); doc.setTextColor(130); doc.text('FIRMA (SU SCHERMO)', L + 4, y + 6);
-  doc.setFontSize(9); doc.setTextColor(70); doc.text(pulisci(`Compilato online con link personale il ${fvData(r.ricevuto_il)}`), L + 4, y + 12);
-  if (r.firma_path) { const u = await rdUrl(r.firma_path); if (u) { const f = await rdImmagine(u, true), mw = 70, mh = 30, k = Math.min(mw / f.w, mh / f.h); doc.addImage(f.du, 'PNG', L + W - 4 - f.w * k, y + 4, f.w * k, f.h * k); } }
-  const non = [];
-  for (const a of (r.allegati || [])) {
-    if (!/^documento/.test(a.kind)) continue;
-    const u = a.mime.startsWith('image/') ? await rdUrl(a.path) : null;
+  doc.text(dich, L, y); y += dich.length * 3.6 + 4;
+  doc.setDrawColor(200); doc.setLineWidth(0.3); doc.roundedRect(L, y, W, 28, 2, 2);
+  doc.setFontSize(6.5); doc.setTextColor(130); doc.text('FIRMA (SU SCHERMO)', L + 4, y + 5);
+  doc.setFontSize(8); doc.setTextColor(70); doc.text(pulisci(`Compilato online con link personale il ${fvData(r.ricevuto_il)}`), L + 4, y + 10);
+  if (r.firma_path) { const u = await rdUrl(r.firma_path); if (u) { const f = await rdImmagine(u, true), k = Math.min(60 / f.w, 22 / f.h); doc.addImage(f.du, 'PNG', L + W - 4 - f.w * k, y + 3, f.w * k, f.h * k); } }
+  y += 28 + 6;
+  // documenti: tutti sulla stessa pagina (2 per riga), nello spazio rimasto
+  const docs = (r.allegati || []).filter(a => /^documento/.test(a.kind)), non = [];
+  const righeDoc = Math.max(1, Math.ceil(docs.length / 2)), cellW = (W - 6) / 2, cellH = Math.min(95, (284 - y - (righeDoc - 1) * 5) / righeDoc - 5);
+  for (let i = 0; i < docs.length; i++) {
+    const a = docs[i], u = a.mime.startsWith('image/') ? await rdUrl(a.path) : null;
     if (!u) { non.push(a.nome); continue; }
-    const f = await rdImmagine(u, false), k = Math.min(W / f.w, 245 / f.h);
-    doc.addPage(); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(30);
-    doc.text(a.kind === 'documento_retro' ? 'Documento - retro' : a.kind === 'documento_fronte' ? 'Documento - fronte' : 'Documento', L, 18);
-    doc.addImage(f.du, 'JPEG', L, 24, f.w * k, f.h * k);
+    const f = await rdImmagine(u, false), k = Math.min(cellW / f.w, cellH / f.h), cx = L + (i % 2) * (cellW + 6), cy = y + Math.floor(i / 2) * (cellH + 10);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(30);
+    doc.text(a.kind === 'documento_retro' ? 'Documento - retro' : a.kind === 'documento_fronte' ? 'Documento - fronte' : 'Documento', cx, cy);
+    doc.addImage(f.du, 'JPEG', cx, cy + 2, f.w * k, f.h * k);
   }
-  if (non.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120); doc.text(pulisci('Allegati non incorporati (PDF): ' + non.join(', ')), L, 288); }
+  if (non.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(120); doc.text(pulisci('Allegati non incorporati (PDF): ' + non.join(', ')), L, 291); }
   return doc.output('blob');
 }
 async function rdCartellaNominativo(cognome, nome) {
