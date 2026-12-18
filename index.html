@@ -631,6 +631,7 @@ if (typeof SUPABASE_URL === 'undefined') {
         <div class="stat"><div class="stat-n" id="stat-f" style="color:#b54a7a">—</div><div class="stat-l">F</div></div>
         <div class="stat"><div class="stat-n" id="stat-u25" style="color:#5a9a6a">—</div><div class="stat-l">Under 25</div></div>
         <div class="stat"><div class="stat-n" id="stat-o35" style="color:#9a6a3a">—</div><div class="stat-l">Over 35</div></div>
+        <button id="rd-btn" class="btn-export" style="display:none;font-size:10px;padding:4px 8px;white-space:nowrap;margin-left:4px" onclick="rdApriElenco()">📨 Raccolta dati</button>
         <button id="rubrica-migrate-btn" style="display:none;font-size:10px;padding:4px 8px;background:var(--warning,#f59e0b);color:#fff;border:none;border-radius:6px;cursor:pointer;white-space:nowrap;margin-left:8px" onclick="migrateRubricaToSupabase()" title="Importa rubrica da Sheets a Supabase (una tantum)">⬆ Migra</button>
         <button id="rubrica-backfill-btn" style="display:none;font-size:10px;padding:4px 8px;background:#6366f1;color:#fff;border:none;border-radius:6px;cursor:pointer;white-space:nowrap;margin-left:4px" onclick="backfillDataNascitaDaCF()" title="Recupera data di nascita dal Codice Fiscale per chi non ce l'ha">📅 Backfill nascita</button>
         <button id="rubrica-table-toggle" style="font-size:10px;padding:4px 8px;background:var(--surface2,#e5e7eb);color:var(--text1);border:1px solid var(--border);border-radius:6px;cursor:pointer;white-space:nowrap;margin-left:8px" onclick="toggleRubricaTabella()" title="Alterna vista schede / vista tabella completezza dati">☰ Tabella</button>
@@ -2336,6 +2337,7 @@ async function loadFromSheets() {
 
 // Aggiornamenti UI comuni dopo qualsiasi load (Supabase o Sheets)
 function _afterLoadContacts() {
+  try { rdAggiornaBadge(); } catch (e) {}
   // Se è un membro (non admin), controlla che la sua email sia presente
   if (userRole === 'member') {
     const myContact = contacts.find(c => c.email.toLowerCase().trim() === userEmail);
@@ -3176,6 +3178,7 @@ function renderDetail(c) {
     <div class="topbar-right">
       ${isAdmin ? `<button class="btn-export" onclick="exportCSV()">↓ CSV</button>` : ''}
       ${isAdmin ? `<button class="btn-export" onclick="sortAndSaveToSheets()" title="Ordina per cognome e salva su Sheets">⇅ Ordina</button>` : ''}
+      ${isAdmin ? `<button class="btn-export" onclick="rdNuovoLink(${c.id})" title="Invia il modulo di raccolta dati con link personale">📨 Modulo dati</button>` : ''}
       ${editable ? `<button class="btn-secondary" onclick="startEdit()">✎ Modifica</button>` : ''}
       ${isAdmin ? `<button class="btn-danger" onclick="deleteContact(${c.id})">✕ Rimuovi</button>` : ''}
       ${isAdmin ? `<button class="btn-new" onclick="openNewModal()">+ Nuovo</button>` : ''}
@@ -7939,6 +7942,201 @@ async function fvRileggiXml() {
   }
   await caricaVendite(); renderFattureVendita();
   alert(`Rilettura completata: ${ok} aggiornate, ${ko} errori.\n\nFatture in split payment (${split.length}):\n` + (split.join('\n') || 'nessuna'));
+}
+
+// ── RACCOLTA DATI ANAGRAFICI: modulo online con link personale (raccolta.html) ──────────
+const RD_CAMPI = [['cognome', 'Cognome'], ['nome', 'Nome'], ['sesso', 'Sesso'], ['data_nascita', 'Data di nascita'], ['luogo_nascita', 'Luogo di nascita'], ['codice_fiscale', 'Codice fiscale'],
+  ['citta_residenza', 'Città di residenza'], ['indirizzo', 'Indirizzo'], ['telefono', 'Cellulare'], ['email', 'Email'], ['pec', 'PEC'], ['doc_tipo', 'Tipo documento'], ['doc_num', 'N° documento'],
+  ['carta_freccia', 'CartaFRECCIA'], ['iban', 'IBAN'], ['istituto_bancario', 'Banca'], ['intestatario_conto', 'Intestatario conto']];
+const RD_SOLO_SCHEDA = [['doc_scadenza', 'Scadenza documento'], ['doc_rilasciato_da', 'Rilasciato da']];
+const RD_GIORNI = 14;
+let raccolte = [];
+
+function rdModal(html, w = 780) {
+  let m = document.getElementById('rdModal');
+  if (!m) { m = document.createElement('div'); m.id = 'rdModal'; m.className = 'modal-overlay'; m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); }); document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal" style="width:${w}px;max-width:95vw;max-height:92vh;overflow-y:auto">${html}</div>`; m.classList.add('open');
+}
+const rdChiudi = () => document.getElementById('rdModal')?.classList.remove('open');
+const rdToken = () => { const a = new Uint8Array(32); crypto.getRandomValues(a); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+async function rdHash(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+function rdNorm(k, v) {
+  v = String(v == null ? '' : v).trim();
+  if (k === 'data_nascita') { const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (m) return `${m[3]}-${m[2]}-${m[1]}`; }
+  if (k === 'telefono') return v.replace(/\s+/g, '');
+  return (k === 'email' || k === 'pec') ? v.toLowerCase() : v.toUpperCase();
+}
+const rdMostra = (k, v) => !v ? '—' : (k === 'data_nascita' || k === 'doc_scadenza') ? fvData(rdNorm('data_nascita', v)) : v;
+async function rdCarica() { const r = await sbFetch('/rest/v1/raccolta_dati?select=*&order=created_at.desc'); raccolte = r.ok ? await r.json() : []; return raccolte; }
+async function rdAggiornaBadge() {
+  if (userRole !== 'admin') return;
+  try { await rdCarica(); const n = raccolte.filter(r => r.stato === 'RICEVUTO').length, b = document.getElementById('rd-btn');
+    if (b) { b.style.display = ''; b.textContent = '📨 Raccolta dati' + (n ? ` (${n} da rivedere)` : ''); } } catch (e) {}
+}
+async function rdUrl(path, secs = 3600) {
+  const r = await sbFetch('/storage/v1/object/sign/raccolta-dati/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'POST', body: JSON.stringify({ expiresIn: secs }) });
+  if (!r.ok) return null; const j = await r.json(); return SUPABASE_URL + '/storage/v1' + j.signedURL;
+}
+
+// ── Elenco ───────────────────────────────────────────────────────────────────
+async function rdApriElenco() {
+  if (userRole !== 'admin') return;
+  await rdCarica();
+  const oggi = new Date().toISOString().slice(0, 10), col = { INVIATO: '#b45309', RICEVUTO: '#15803d', APPLICATO: '#4a7ab5', ANNULLATO: '#999' };
+  const td = 'padding:7px 8px;border-bottom:1px solid var(--border);font-size:12px;vertical-align:middle';
+  const righe = raccolte.map(r => {
+    const scaduto = r.stato === 'INVIATO' && new Date(r.scade_il) < new Date();
+    const docs = (r.allegati || []).filter(a => /^documento/.test(a.kind)).length, fuori = docs && r.conserva_fino_al && r.conserva_fino_al < oggi;
+    const st = scaduto ? 'SCADUTO' : r.stato;
+    return `<tr><td style="${td};font-weight:600">${ragibEsc(r.nominativo)}</td><td style="${td};color:${scaduto ? '#999' : col[r.stato]};font-weight:600">${st}</td>
+      <td style="${td}">${fvData(r.created_at)}</td><td style="${td}">${r.ricevuto_il ? fvData(r.ricevuto_il) : (r.stato === 'INVIATO' ? 'scade ' + fvData(r.scade_il) : '—')}</td>
+      <td style="${td}">${docs ? (fuori ? '<span style="color:var(--cessato);font-weight:600">⚠ ' + fvData(r.conserva_fino_al) + '</span>' : fvData(r.conserva_fino_al)) : '—'}</td>
+      <td style="${td};white-space:nowrap">${(r.stato === 'RICEVUTO' || r.stato === 'APPLICATO') ? `<button class="btn-export" style="font-size:11px;padding:3px 9px" onclick="rdRevisiona('${r.id}')">Apri</button> ` : ''}${r.stato === 'INVIATO' && !scaduto ? `<button class="btn-export" style="font-size:11px;padding:3px 9px" onclick="rdAnnulla('${r.id}')">Annulla link</button> ` : ''}<button class="btn-danger" style="font-size:11px;padding:3px 8px" onclick="rdElimina('${r.id}')">✕</button></td></tr>`;
+  }).join('') || `<tr><td colspan="6" style="padding:24px;text-align:center;color:var(--text3)">Nessuna richiesta: usa "Nuovo link" oppure il pulsante 📨 nella scheda di un nominativo</td></tr>`;
+  const scad = raccolte.filter(r => (r.allegati || []).some(a => /^documento/.test(a.kind)) && r.conserva_fino_al && r.conserva_fino_al < oggi).length;
+  rdModal(`<div class="modal-title">📨 Raccolta dati anagrafici</div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:10px">Ogni nominativo riceve un link personale (valido ${RD_GIORNI} giorni, utilizzabile una sola volta) per compilare i dati, allegare il documento e firmare.</div>
+    <table style="width:100%;border-collapse:collapse"><thead><tr style="font-size:10px;text-transform:uppercase;color:var(--text3);border-bottom:2px solid var(--border)"><th style="text-align:left;padding:6px 8px">Nominativo</th><th style="text-align:left;padding:6px 8px">Stato</th><th style="text-align:left;padding:6px 8px">Creato</th><th style="text-align:left;padding:6px 8px">Ricevuto</th><th style="text-align:left;padding:6px 8px">Copie documento fino al</th><th></th></tr></thead><tbody>${righe}</tbody></table>
+    <div class="modal-actions"><button class="btn-secondary" onclick="rdChiudi()">Chiudi</button>${scad ? `<button class="btn-danger" onclick="rdEliminaScaduti()">🗑 Elimina copie documento scadute (${scad})</button>` : ''}<button class="btn-new" onclick="rdNuovoLink()">+ Nuovo link</button></div>`);
+}
+async function rdAnnulla(id) { if (!confirm('Annullare questo link? Chi lo apre non potrà più compilare.')) return; await fvPatch('raccolta_dati', id, { stato: 'ANNULLATO' }); rdApriElenco(); }
+async function rdEliminaFile(r, soloDocumenti) {
+  const lista = (r.allegati || []).filter(a => !soloDocumenti || /^documento/.test(a.kind)).map(a => a.path);
+  if (!soloDocumenti && r.firma_path) lista.push(r.firma_path);
+  if (!lista.length) return true;
+  const x = await sbFetch('/storage/v1/object/raccolta-dati', { method: 'DELETE', body: JSON.stringify({ prefixes: lista }) });
+  return x.ok;
+}
+async function rdElimina(id) {
+  const r = raccolte.find(x => x.id === id); if (!r) return;
+  if (!confirm(`Eliminare definitivamente la richiesta di "${r.nominativo}" con tutti i file allegati?`)) return;
+  if (!(await rdEliminaFile(r, false))) { showToast('Errore nella cancellazione dei file', 'error'); return; }
+  const x = await sbFetch(`/rest/v1/raccolta_dati?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+  if (!x.ok) { showToast('Errore: ' + await x.text(), 'error'); return; }
+  showToast('Richiesta eliminata', 'success'); rdAggiornaBadge(); rdApriElenco();
+}
+async function rdEliminaDocumenti(id, conferma = true) {
+  const r = raccolte.find(x => x.id === id); if (!r) return;
+  if (conferma && !confirm('Eliminare le copie del documento di identità? Restano i dati compilati e la firma. Se ti serve il PDF completo, stampalo prima.')) return;
+  if (!(await rdEliminaFile(r, true))) { showToast('Errore nella cancellazione dei file', 'error'); return; }
+  await fvPatch('raccolta_dati', id, { allegati: (r.allegati || []).filter(a => !/^documento/.test(a.kind)), dati: { ...(r.dati || {}), _documenti_eliminati_il: new Date().toISOString().slice(0, 10) } });
+  showToast('Copie del documento eliminate', 'success');
+}
+async function rdEliminaScaduti() {
+  const oggi = new Date().toISOString().slice(0, 10);
+  const da = raccolte.filter(r => (r.allegati || []).some(a => /^documento/.test(a.kind)) && r.conserva_fino_al && r.conserva_fino_al < oggi);
+  if (!da.length || !confirm(`Eliminare le copie del documento di ${da.length} nominativi per scadenza del periodo di conservazione?`)) return;
+  for (const r of da) await rdEliminaDocumenti(r.id, false);
+  await rdCarica(); rdApriElenco();
+}
+
+// ── Nuovo link ───────────────────────────────────────────────────────────────
+async function rdNuovoLink(contactId) {
+  if (userRole !== 'admin') return;
+  const c = contactId != null ? contacts.find(x => x.id === contactId) : null;
+  if (c) return rdCrea(c._sb_id, `${c.cognome} ${c.nome}`.trim(), c.email, c.telefono);
+  rdModal(`<div class="modal-title">📨 Nuovo link per un nuovo nominativo</div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:12px">Il nominativo non è ancora in Rubrica: dopo la compilazione potrai creare la scheda con un clic.</div>
+    <div class="modal-label">Nome e cognome *</div><input class="edit-input" id="rdNome" placeholder="es. Mario Rossi">
+    <div class="modal-label" style="margin-top:10px">Email (facoltativa, per inviare il link)</div><input class="edit-input" id="rdMail" type="email">
+    <div class="modal-actions"><button class="btn-secondary" onclick="rdApriElenco()">Indietro</button><button class="btn-new" onclick="rdCreaNuovo()">Crea link</button></div>`, 520);
+}
+function rdCreaNuovo() { const n = document.getElementById('rdNome').value.trim(); if (!n) { showToast('Inserisci il nominativo', 'error'); return; } rdCrea(null, n, document.getElementById('rdMail').value.trim(), ''); }
+async function rdCrea(rubricaId, nominativo, email, tel) {
+  try {
+    await rdCarica();
+    if (rubricaId) for (const o of raccolte.filter(r => r.rubrica_id === rubricaId && r.stato === 'INVIATO')) await fvPatch('raccolta_dati', o.id, { stato: 'ANNULLATO' });
+    const token = rdToken(), hash = await rdHash(token);
+    const x = await sbFetch('/rest/v1/raccolta_dati', { method: 'POST', prefer: 'return=minimal', body: JSON.stringify({ rubrica_id: rubricaId, nominativo, token_hash: hash, scade_il: new Date(Date.now() + RD_GIORNI * 864e5).toISOString(), creato_da: userEmail || '' }) });
+    if (!x.ok) throw new Error(await x.text());
+    const link = new URL('raccolta.html', location.href).href.split('?')[0] + '?t=' + token;
+    const nome = nominativo.split(' ')[0] || nominativo;
+    const testo = `Ciao ${nome}, per completare la tua scheda ResExtensa compila questo modulo (ci vogliono pochi minuti; serve un documento di identità e la tua firma). Il link vale ${RD_GIORNI} giorni ed è personale: ${link}`;
+    rdModal(`<div class="modal-title">📨 Link creato — ${ragibEsc(nominativo)}</div>
+      <div style="font-size:12px;color:var(--cessato);margin-bottom:8px"><b>Copialo ora:</b> per sicurezza il link non viene salvato e non potrai rivederlo. Se lo perdi, ne crei uno nuovo (il precedente viene annullato).</div>
+      <input class="edit-input" id="rdLink" readonly value="${ragibEsc(link)}" onclick="this.select()" style="font-family:'DM Mono',monospace;font-size:11px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button class="btn-new" onclick="navigator.clipboard.writeText(document.getElementById('rdLink').value).then(()=>showToast('Link copiato','success'))">📋 Copia link</button>
+        <a class="btn-export" style="text-decoration:none" target="_blank" href="https://wa.me/?text=${encodeURIComponent(testo)}">💬 WhatsApp</a>
+        <a class="btn-export" style="text-decoration:none" href="mailto:${encodeURIComponent(email || '')}?subject=${encodeURIComponent('ResExtensa — raccolta dati')}&body=${encodeURIComponent(testo)}">✉ Email</a>
+      </div>
+      <div class="modal-actions"><button class="btn-secondary" onclick="rdApriElenco()">Vai all'elenco</button><button class="btn-new" onclick="rdChiudi()">Fatto</button></div>`, 620);
+    rdAggiornaBadge();
+  } catch (e) { showToast('Errore: ' + (e.message || e), 'error'); }
+}
+
+// ── Revisione e applicazione ─────────────────────────────────────────────────
+async function rdRevisiona(id) {
+  await rdCarica();
+  const r = raccolte.find(x => x.id === id); if (!r || !r.dati) return;
+  const c = r.rubrica_id ? contacts.find(x => x._sb_id === r.rubrica_id) : null;
+  const td = 'padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px;vertical-align:top';
+  const righe = RD_CAMPI.map(([k, l]) => {
+    const nuovo = rdNorm(k, r.dati[k] || ''), vecchio = c ? rdNorm(k, c[k] || '') : '';
+    const uguale = nuovo === vecchio, vuoto = !nuovo;
+    const chk = c ? (!vuoto && !uguale) : false;
+    return `<tr style="${!uguale && !vuoto ? 'background:rgba(245,158,11,.10)' : ''}"><td style="${td};color:var(--text3)">${l}</td><td style="${td}">${ragibEsc(c ? rdMostra(k, c[k]) : '—')}</td><td style="${td};font-weight:${uguale ? 400 : 600}">${ragibEsc(rdMostra(k, r.dati[k]))}</td>
+      <td style="${td};text-align:center">${c && !vuoto ? (uguale ? '<span style="color:var(--text3)">=</span>' : `<input type="checkbox" id="rdck_${k}" ${chk ? 'checked' : ''}>`) : ''}</td></tr>`;
+  }).join('');
+  const extra = RD_SOLO_SCHEDA.filter(([k]) => r.dati[k]).map(([k, l]) => `<tr><td style="${td};color:var(--text3)">${l}</td><td style="${td}">—</td><td style="${td}">${ragibEsc(rdMostra(k, r.dati[k]))}</td><td style="${td};font-size:10px;color:var(--text3)">solo scheda</td></tr>`).join('');
+  const all = r.allegati || [];
+  const urls = await Promise.all([...all.map(a => rdUrl(a.path)), r.firma_path ? rdUrl(r.firma_path) : null]);
+  const anteprime = all.map((a, i) => `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;width:170px;font-size:11px">${a.mime.startsWith('image/') && urls[i] ? `<a href="${urls[i]}" target="_blank"><img src="${urls[i]}" style="width:100%;height:110px;object-fit:cover;border-radius:4px"></a>` : `<div style="height:110px;display:flex;align-items:center;justify-content:center;font-size:30px">📄</div>`}<div style="margin-top:4px;font-weight:600">${a.kind.replace('documento_', 'Documento ').replace('cv', 'Curriculum')}</div>${urls[i] ? `<a href="${urls[i]}" target="_blank" style="color:var(--accent)">Apri</a>` : ''}</div>`).join('') || '<span style="color:var(--text3);font-size:12px">Nessun allegato (eliminati)</span>';
+  const firmaUrl = urls[urls.length - 1];
+  rdModal(`<div class="modal-title">📥 Dati ricevuti — ${ragibEsc(r.nominativo)}</div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px">Ricevuto il ${fvData(r.ricevuto_il)} · stato <b>${r.stato}</b> · ${c ? 'collegato alla scheda in Rubrica' : '<b>nominativo non presente in Rubrica</b>'}${r.dati._documenti_eliminati_il ? ` · copie documento eliminate il ${fvData(r.dati._documenti_eliminati_il)}` : ''}</div>
+    <table style="width:100%;border-collapse:collapse"><thead><tr style="font-size:10px;text-transform:uppercase;color:var(--text3);border-bottom:2px solid var(--border)"><th style="text-align:left;padding:6px 8px">Campo</th><th style="text-align:left;padding:6px 8px">In Rubrica</th><th style="text-align:left;padding:6px 8px">Ricevuto</th><th style="padding:6px 8px">Applica</th></tr></thead><tbody>${righe}${extra}</tbody></table>
+    <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);margin:16px 0 8px">Allegati e firma</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">${anteprime}${firmaUrl ? `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;width:170px;font-size:11px"><img src="${firmaUrl}" style="width:100%;height:110px;object-fit:contain;background:#fff"><div style="margin-top:4px;font-weight:600">Firma</div></div>` : ''}</div>
+    <div class="modal-actions" style="flex-wrap:wrap"><button class="btn-secondary" onclick="rdApriElenco()">← Elenco</button>
+      <button class="btn-export" onclick="rdStampa('${r.id}')">🖨 PDF scheda firmata</button>
+      ${all.some(a => /^documento/.test(a.kind)) ? `<button class="btn-danger" onclick="rdEliminaDocumenti('${r.id}').then(()=>rdRevisiona('${r.id}'))">🗑 Elimina copie documento</button>` : ''}
+      ${c ? `<button class="btn-new" onclick="rdApplica('${r.id}')">✔ Applica i campi selezionati</button>` : `<button class="btn-new" onclick="rdCreaScheda('${r.id}')">➕ Crea scheda in Rubrica</button>`}</div>`, 860);
+}
+async function rdApplica(id) {
+  const r = raccolte.find(x => x.id === id), c = r && contacts.find(x => x._sb_id === r.rubrica_id); if (!c) return;
+  const sel = RD_CAMPI.filter(([k]) => document.getElementById('rdck_' + k)?.checked);
+  if (!sel.length) { showToast('Nessun campo selezionato', 'error'); return; }
+  sel.forEach(([k]) => { c[k] = toUpperField(k, rdNorm(k, r.dati[k])); });
+  await saveContactToSheets(c);
+  await fvPatch('raccolta_dati', id, { stato: 'APPLICATO' });
+  renderList(); if (selectedId === c.id) renderDetail(c);
+  showToast(`${sel.length} campi aggiornati in Rubrica`, 'success'); rdAggiornaBadge(); rdRevisiona(id);
+}
+async function rdCreaScheda(id) {
+  const r = raccolte.find(x => x.id === id); if (!r) return;
+  const c = { id: nextId++ };
+  FIELDS.forEach(f => { c[f.key] = f.type === 'checkboxes' ? '' : toUpperField(f.key, rdNorm(f.key, (r.dati || {})[f.key] || '')); });
+  contacts.push(c);
+  await appendContactToSheets(c);
+  if (!c._sb_id) { showToast('Scheda non creata', 'error'); return; }
+  await fvPatch('raccolta_dati', id, { stato: 'APPLICATO', rubrica_id: c._sb_id });
+  populateFilters(); renderList(); updateStats(); rdAggiornaBadge(); rdChiudi(); switchTab('rubrica'); selectContact(c.id);
+}
+
+// ── PDF scheda firmata (dati + firma + documenti) ───────────────────────────────
+async function rdStampa(id) {
+  const r = raccolte.find(x => x.id === id); if (!r || !r.dati) return;
+  const win = window.open('', '_blank'); if (!win) { showToast('Il browser ha bloccato la finestra: consenti i popup', 'error'); return; }
+  win.document.write('<p style="font-family:sans-serif">Preparazione del PDF…</p>');
+  const all = r.allegati || [];
+  const urls = await Promise.all(all.map(a => rdUrl(a.path))), firma = r.firma_path ? await rdUrl(r.firma_path) : null;
+  const esc = ragibEsc, d = r.dati;
+  const campi = [...RD_CAMPI, ...RD_SOLO_SCHEDA].filter(([k]) => d[k]).map(([k, l]) => `<div><div class="l">${l}</div><div class="v">${esc(rdMostra(k, d[k]))}</div></div>`).join('');
+  const imgs = all.map((a, i) => a.mime.startsWith('image/') && urls[i] ? `<div class="pg"><h2>${esc(a.kind.replace('documento_', 'Documento — ').replace('cv', 'Curriculum'))}</h2><img src="${urls[i]}"></div>` : `<p class="n">Allegato non incorporato: ${esc(a.nome)} (${esc(a.kind)}) — disponibile nel gestionale.</p>`).join('');
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scheda dati — ${esc(r.nominativo)}</title><style>
+  *{box-sizing:border-box}body{font-family:Helvetica,Arial,sans-serif;color:#222;font-size:11px;margin:0;padding:14mm 13mm}
+  .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #8a6d3b;padding-bottom:10px;margin-bottom:14px}.hd img{height:42px}.hd .d{text-align:right;font-size:9px;color:#666}
+  h1{font-size:20px;margin:0 0 2px}h2{font-size:13px;margin:0 0 8px}.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px 16px;margin:14px 0}.l{font-size:8px;text-transform:uppercase;letter-spacing:.08em;color:#888}.v{font-size:11px;margin-top:1px;word-break:break-word}
+  .firma{margin-top:22px;border:1px solid #ccc;border-radius:6px;padding:10px 14px;display:flex;justify-content:space-between;align-items:flex-end}.firma img{height:70px}
+  .pg{page-break-before:always}.pg img{max-width:100%;max-height:235mm;display:block}.n{font-size:10px;color:#666}@page{size:A4;margin:0}</style></head><body>
+  <div class="hd"><img id="lg" src="${RX_LOGO}"><div class="d">RESEXTENSA Ass. Culturale — Bari<br>Scheda dati anagrafici<br>Ricevuta il ${fvData(r.ricevuto_il)}</div></div>
+  <h1>${esc(r.nominativo)}</h1><div class="grid">${campi}</div>
+  <div style="font-size:10px;color:#444">Il/la sottoscritto/a dichiara che i dati sopra riportati sono veritieri e dichiara di aver letto l'informativa sul trattamento dei dati personali (art. 13 GDPR), resa disponibile al momento della compilazione.</div>
+  <div class="firma"><div><div class="l">Firma (su schermo)</div><div style="font-size:10px;margin-top:4px">Compilato online con link personale il ${fvData(r.ricevuto_il)}</div></div>${firma ? `<img src="${firma}">` : ''}</div>
+  ${imgs}
+  <script>var im=[].slice.call(document.images),n=im.length;function go(){setTimeout(function(){window.print()},400)}if(!n)go();im.forEach(function(i){if(i.complete){if(--n===0)go()}else{i.onload=i.onerror=function(){if(--n===0)go()}}})<\/script></body></html>`;
+  win.document.open(); win.document.write(html); win.document.close();
 }
 
 // ── Stampa / PDF fattura di vendita (facsimile "copia di cortesia") ──────────

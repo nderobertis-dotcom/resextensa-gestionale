@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>ResExtensa — Raccolta dati</title>
+<style>
+  :root { --accent:#8a6d3b; --bg:#f6f4ef; --card:#fff; --line:#ddd6c8; --text:#222; --muted:#6b6860; --err:#b91c1c; --ok:#15803d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); font-size:16px; line-height:1.45; }
+  header { background:#fff; border-bottom:2px solid var(--accent); padding:14px 18px; display:flex; align-items:center; gap:12px; }
+  header img { height:34px; width:auto; }
+  header span { font-size:13px; color:var(--muted); }
+  main { max-width:680px; margin:0 auto; padding:18px 14px 60px; }
+  h1 { font-size:22px; margin:6px 0 4px; color:var(--accent); }
+  .intro { color:var(--muted); font-size:14px; margin-bottom:18px; }
+  fieldset { border:1px solid var(--line); border-radius:12px; background:var(--card); margin:0 0 16px; padding:14px 14px 6px; }
+  legend { font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--accent); padding:0 6px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:0 0 10px; }
+  label b { color:var(--err); }
+  input, select { display:block; width:100%; margin-top:4px; padding:11px 12px; font-size:16px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--text); font-family:inherit; }
+  input:focus, select:focus { outline:2px solid var(--accent); border-color:var(--accent); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }
+  @media (max-width:520px) { .row { grid-template-columns:1fr; } }
+  .hint { font-size:12px; color:var(--muted); margin:-4px 0 10px; }
+  .file-box { border:1px dashed var(--line); border-radius:10px; padding:10px 12px; margin-bottom:12px; background:#fcfbf8; }
+  .file-box .t { font-weight:600; font-size:14px; }
+  .file-box .n { font-size:12px; color:var(--ok); margin-top:4px; word-break:break-all; }
+  .file-box input[type=file] { border:none; padding:6px 0 0; font-size:14px; }
+  .privacy { font-size:12.5px; color:#444; background:#faf8f3; border:1px solid var(--line); border-radius:8px; padding:10px 12px; max-height:170px; overflow:auto; margin-bottom:10px; }
+  .check { display:flex; gap:10px; align-items:flex-start; font-size:14px; color:var(--text); }
+  .check input { width:22px; height:22px; margin:2px 0 0; flex:none; }
+  #pad { width:100%; height:170px; border:1px solid var(--line); border-radius:10px; background:#fff; touch-action:none; display:block; }
+  .btn { display:inline-block; border:none; border-radius:10px; padding:14px 20px; font-size:16px; font-weight:700; cursor:pointer; background:var(--accent); color:#fff; width:100%; }
+  .btn.sec { background:#fff; color:var(--accent); border:1px solid var(--accent); width:auto; padding:8px 14px; font-size:14px; font-weight:600; }
+  .btn:disabled { opacity:.6; }
+  .msg { padding:14px; border-radius:10px; margin:12px 0; font-size:15px; }
+  .msg.err { background:#fee2e2; color:#7f1d1d; border:1px solid #fecaca; }
+  .msg.ok { background:#dcfce7; color:#14532d; border:1px solid #bbf7d0; }
+  .bad { border-color:var(--err) !important; }
+  #errList { color:var(--err); font-size:14px; margin:8px 0; }
+  .center { text-align:center; padding:40px 10px; }
+</style>
+</head>
+<body>
+<header><img src="resextensa_logo.png" alt="RESEXTENSA" onerror="this.style.display='none'"><span>Raccolta dati anagrafici</span></header>
+<main id="main"><div class="center">Caricamento…</div></main>
+
+<script>
+const API = 'https://mdaeqbcasnfenbsdmglz.supabase.co/functions/v1/raccolta';
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const $ = id => document.getElementById(id);
+let info = null;
+const files = {}; // chiave -> File (già ridimensionato se immagine)
+let padVuoto = true;
+
+async function init() {
+  const main = $('main');
+  if (!TOKEN) { main.innerHTML = '<div class="msg err">Link non valido. Usa il link ricevuto da ResExtensa.</div>'; return; }
+  try {
+    const r = await fetch(API + '?t=' + encodeURIComponent(TOKEN));
+    const j = await r.json();
+    if (!r.ok) { main.innerHTML = `<div class="msg ${r.status === 410 ? 'ok' : 'err'}">${esc(j.errore || 'Link non valido')}</div>`; return; }
+    info = j; disegna();
+  } catch (e) { main.innerHTML = '<div class="msg err">Impossibile collegarsi. Controlla la connessione e riprova.</div>'; }
+}
+
+function campo(id, label, o = {}) {
+  const v = o.val || '';
+  const req = o.req ? ' <b>*</b>' : '';
+  if (o.sel) return `<label>${label}${req}<select id="${id}">${o.sel.map(x => `<option value="${esc(x[0])}" ${x[0] === v ? 'selected' : ''}>${esc(x[1])}</option>`).join('')}</select></label>`;
+  return `<label>${label}${req}<input id="${id}" type="${o.type || 'text'}" value="${esc(v)}" ${o.inputmode ? `inputmode="${o.inputmode}"` : ''} ${o.auto ? `autocomplete="${o.auto}"` : ''} ${o.up ? 'style="text-transform:uppercase"' : ''} ${o.max ? `maxlength="${o.max}"` : ''}></label>${o.hint ? `<div class="hint">${o.hint}</div>` : ''}`;
+}
+function fileBox(key, titolo, nota, req) {
+  return `<div class="file-box"><div class="t">${titolo}${req ? ' <b style="color:var(--err)">*</b>' : ''}</div><div class="hint" style="margin:2px 0 0">${nota}</div>
+    <input type="file" id="f_${key}" accept="image/*,application/pdf" onchange="scegli('${key}',this)"><div class="n" id="n_${key}"></div></div>`;
+}
+
+function disegna() {
+  const p = info.precompila || {};
+  $('main').innerHTML = `
+  <h1>Ciao ${esc(p.nome || info.nominativo)}</h1>
+  <div class="intro">Compila i tuoi dati, allega il documento di identità e firma sotto. Ci vogliono pochi minuti. I campi con <b style="color:var(--err)">*</b> sono obbligatori. Il link si può usare una sola volta.</div>
+  <form id="frm" onsubmit="invia(event)" novalidate>
+  <fieldset><legend>Dati anagrafici</legend>
+    <div class="row">${campo('cognome', 'Cognome', { req: 1, val: p.cognome, up: 1, auto: 'family-name' })}${campo('nome', 'Nome', { req: 1, val: p.nome, up: 1, auto: 'given-name' })}</div>
+    <div class="row">${campo('sesso', 'Sesso', { sel: [['', '—'], ['M', 'M'], ['F', 'F']] })}${campo('data_nascita', 'Data di nascita', { req: 1, type: 'date', auto: 'bday' })}</div>
+    ${campo('luogo_nascita', 'Luogo di nascita (comune e provincia)', { req: 1, up: 1 })}
+    ${campo('codice_fiscale', 'Codice fiscale', { req: 1, up: 1, max: 16, hint: '16 caratteri, senza spazi' })}
+    <div class="row">${campo('citta_residenza', 'Città di residenza', { req: 1, up: 1 })}${campo('indirizzo', 'Indirizzo di residenza', { req: 1, up: 1, auto: 'street-address' })}</div>
+  </fieldset>
+  <fieldset><legend>Contatti</legend>
+    <div class="row">${campo('telefono', 'Cellulare', { req: 1, type: 'tel', inputmode: 'tel', auto: 'tel' })}${campo('email', 'Email', { req: 1, type: 'email', val: p.email, auto: 'email' })}</div>
+    ${campo('pec', 'PEC (se ce l\'hai)', { type: 'email' })}
+  </fieldset>
+  <fieldset><legend>Documento di identità</legend>
+    <div class="row">${campo('doc_tipo', 'Tipo di documento', { req: 1, sel: [['', '— scegli —'], ["CARTA D'IDENTITÀ", "Carta d'identità"], ['PATENTE', 'Patente'], ['PASSAPORTO', 'Passaporto']] })}${campo('doc_num', 'Numero documento', { req: 1, up: 1 })}</div>
+    <div class="row">${campo('doc_scadenza', 'Data di scadenza', { type: 'date' })}${campo('doc_rilasciato_da', 'Rilasciato da', { up: 1 })}</div>
+    ${fileBox('documento_fronte', 'Documento — fronte', 'Foto o scansione leggibile, tutti i bordi visibili (JPG, PNG o PDF)', true)}
+    ${fileBox('documento_retro', 'Documento — retro', 'Obbligatorio per carta d\'identità e patente', false)}
+  </fieldset>
+  <fieldset><legend>Dati per il pagamento e i viaggi</legend>
+    <div class="hint">Facoltativi: compila solo se ti servono rimborsi o pagamenti da ResExtensa.</div>
+    ${campo('iban', 'IBAN', { up: 1, max: 34 })}
+    <div class="row">${campo('intestatario_conto', 'Intestatario del conto', { up: 1 })}${campo('istituto_bancario', 'Banca')}</div>
+    ${campo('carta_freccia', 'Numero CartaFRECCIA (se ce l\'hai)')}
+    ${fileBox('cv', 'Curriculum (facoltativo)', 'PDF o immagine', false)}
+  </fieldset>
+  <fieldset><legend>Informativa e firma</legend>
+    <div class="privacy"><b>Informativa sul trattamento dei dati personali (art. 13 GDPR).</b><br>
+    <b>Titolare:</b> ResExtensa — Associazione Culturale, Bari.<br>
+    <b>Finalità:</b> gestione del rapporto di collaborazione o scrittura artistica, redazione dei contratti, adempimenti fiscali, previdenziali e assicurativi, agibilità e comunicazioni obbligatorie, pagamenti e rimborsi.<br>
+    <b>Base giuridica:</b> esecuzione del contratto o di misure precontrattuali e obblighi di legge.<br>
+    <b>Dati trattati:</b> dati anagrafici e di contatto, codice fiscale, estremi e copia del documento di identità, coordinate bancarie se fornite.<br>
+    <b>Destinatari:</b> solo il personale autorizzato e i soggetti a cui la comunicazione è prevista per legge o necessaria all'esecuzione del contratto (es. consulente del lavoro, enti previdenziali). I dati non sono diffusi.<br>
+    <b>Conservazione:</b> la copia del documento di identità è conservata per il tempo strettamente necessario e comunque non oltre 24 mesi dalla ricezione; gli altri dati per la durata del rapporto e per i termini previsti dalla legge.<br>
+    <b>Diritti:</b> puoi chiedere accesso, rettifica, cancellazione, limitazione e opposizione, e proporre reclamo al Garante per la protezione dei dati personali, scrivendo a ResExtensa.</div>
+    <label class="check"><input type="checkbox" id="consenso"> <span>Ho letto l'informativa e confermo che i dati forniti sono veritieri. <b style="color:var(--err)">*</b></span></label>
+    <div style="margin:14px 0 6px;font-size:13px;color:var(--muted)">Firma con il dito o con il mouse <b style="color:var(--err)">*</b></div>
+    <canvas id="pad"></canvas>
+    <div style="margin:8px 0 14px"><button type="button" class="btn sec" onclick="puliscifirma()">Cancella firma</button></div>
+  </fieldset>
+  <div id="errList"></div>
+  <button class="btn" id="btnInvia" type="submit">Invia i miei dati</button>
+  </form>`;
+  iniziaFirma();
+}
+
+// ── Firma su canvas ──────────────────────────────────────────────────────────
+function iniziaFirma() {
+  const c = $('pad'), dpr = window.devicePixelRatio || 1;
+  const r = c.getBoundingClientRect(); c.width = r.width * dpr; c.height = r.height * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr); g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#111';
+  let giu = false, ultimo = null;
+  const pos = e => { const b = c.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  c.addEventListener('pointerdown', e => { giu = true; ultimo = pos(e); c.setPointerCapture(e.pointerId); g.beginPath(); g.moveTo(ultimo.x, ultimo.y); g.lineTo(ultimo.x + .01, ultimo.y + .01); g.stroke(); padVuoto = false; e.preventDefault(); });
+  c.addEventListener('pointermove', e => { if (!giu) return; const p = pos(e); g.beginPath(); g.moveTo(ultimo.x, ultimo.y); g.lineTo(p.x, p.y); g.stroke(); ultimo = p; e.preventDefault(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => c.addEventListener(t, () => { giu = false; }));
+}
+function puliscifirma() { const c = $('pad'), g = c.getContext('2d'); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.restore(); padVuoto = true; }
+function firmaBlob() {
+  return new Promise(res => {
+    const c = $('pad'), o = document.createElement('canvas'); o.width = c.width; o.height = c.height;
+    const g = o.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, o.width, o.height); g.drawImage(c, 0, 0);
+    o.toBlob(b => res(b), 'image/png');
+  });
+}
+
+// ── File: ridimensiona le foto per non caricare 10 MB ───────────────────────
+async function scegli(key, input) {
+  const f = input.files[0]; const n = $('n_' + key);
+  if (!f) { delete files[key]; n.textContent = ''; return; }
+  try {
+    let out = f;
+    if (f.type.startsWith('image/')) out = await ridimensiona(f);
+    if (out.size > 9.5 * 1024 * 1024) { n.style.color = 'var(--err)'; n.textContent = 'File troppo grande (max 10 MB)'; delete files[key]; input.value = ''; return; }
+    files[key] = out; n.style.color = 'var(--ok)'; n.textContent = '✔ ' + f.name + ' (' + Math.round(out.size / 1024) + ' KB)';
+  } catch (e) { n.style.color = 'var(--err)'; n.textContent = 'File non leggibile: prova con JPG, PNG o PDF'; delete files[key]; input.value = ''; }
+}
+function ridimensiona(f) {
+  return new Promise((res, rej) => {
+    const img = new Image(), u = URL.createObjectURL(f);
+    img.onload = () => {
+      const max = 2000, s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      c.toBlob(b => b ? res(new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' })) : rej(), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(u); rej(); };
+    img.src = u;
+  });
+}
+
+// ── Invio ───────────────────────────────────────────────────────────────────
+const OBBL = { cognome: 'Cognome', nome: 'Nome', data_nascita: 'Data di nascita', luogo_nascita: 'Luogo di nascita', codice_fiscale: 'Codice fiscale', citta_residenza: 'Città di residenza', indirizzo: 'Indirizzo', telefono: 'Cellulare', email: 'Email', doc_tipo: 'Tipo documento', doc_num: 'Numero documento' };
+const CAMPI = ['cognome', 'nome', 'sesso', 'data_nascita', 'luogo_nascita', 'citta_residenza', 'indirizzo', 'codice_fiscale', 'telefono', 'email', 'pec', 'doc_tipo', 'doc_num', 'doc_scadenza', 'doc_rilasciato_da', 'carta_freccia', 'iban', 'istituto_bancario', 'intestatario_conto'];
+
+function validaLocale() {
+  const err = [];
+  document.querySelectorAll('.bad').forEach(e => e.classList.remove('bad'));
+  const segna = (id, m) => { err.push(m); const e = $(id); if (e) e.classList.add('bad'); };
+  const v = id => ($(id).value || '').trim();
+  Object.entries(OBBL).forEach(([k, l]) => { if (!v(k)) segna(k, `${l} è obbligatorio`); });
+  const cf = v('codice_fiscale').replace(/\s/g, '').toUpperCase();
+  if (cf && !/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/.test(cf)) segna('codice_fiscale', 'Codice fiscale non valido (16 caratteri)');
+  if (v('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) segna('email', 'Email non valida');
+  if (v('telefono') && !/^[+\d][\d\s./-]{5,29}$/.test(v('telefono'))) segna('telefono', 'Cellulare non valido');
+  const iban = v('iban').replace(/\s/g, '').toUpperCase();
+  if (iban && !/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban)) segna('iban', 'IBAN non valido');
+  if (!files.documento_fronte) { err.push('Allega il fronte del documento'); $('f_documento_fronte').classList.add('bad'); }
+  const t = v('doc_tipo');
+  if ((t === "CARTA D'IDENTITÀ" || t === 'PATENTE') && !files.documento_retro) { err.push('Allega anche il retro del documento'); $('f_documento_retro').classList.add('bad'); }
+  if (!$('consenso').checked) { err.push('Conferma di aver letto l\'informativa'); }
+  if (padVuoto) { err.push('Firma nel riquadro'); $('pad').classList.add('bad'); }
+  return err;
+}
+
+async function invia(ev) {
+  ev.preventDefault();
+  const err = validaLocale(), box = $('errList');
+  if (err.length) { box.innerHTML = '<b>Controlla:</b><br>• ' + err.map(esc).join('<br>• '); box.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  box.innerHTML = '';
+  const btn = $('btnInvia'); btn.disabled = true; btn.textContent = 'Invio in corso…';
+  try {
+    const dati = {}; CAMPI.forEach(k => { dati[k] = ($(k).value || '').trim(); });
+    const fd = new FormData();
+    fd.append('t', TOKEN); fd.append('dati', JSON.stringify(dati)); fd.append('consenso', 'true');
+    fd.append('firma', await firmaBlob(), 'firma.png');
+    for (const k of ['documento_fronte', 'documento_retro', 'cv']) if (files[k]) { fd.append('allegati', files[k]); fd.append('tipi', k); }
+    const r = await fetch(API, { method: 'POST', body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.errore || 'Errore durante l\'invio');
+    $('main').innerHTML = '<div class="center"><div style="font-size:54px">✅</div><h1>Grazie!</h1><div class="intro">Abbiamo ricevuto i tuoi dati e il documento. Non devi fare altro: ti contatteremo se serve qualcosa.</div></div>';
+    window.scrollTo(0, 0);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Invia i miei dati';
+    box.innerHTML = '<div class="msg err">' + esc(e.message || 'Errore durante l\'invio') + '. Riprova tra poco.</div>';
+  }
+}
+init();
+</script>
+</body>
+</html>
