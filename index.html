@@ -1405,6 +1405,7 @@ if (typeof SUPABASE_URL === 'undefined') {
       <div class="modal-title" id="fvModalTitle">Nuova Fattura di Vendita</div>
       <div id="fvModalBody" style="display:grid;grid-template-columns:1fr 1fr;gap:12px 20px"></div>
       <datalist id="fvClientiDl"></datalist>
+      <datalist id="fvModDl"><option value="Bonifico bancario"><option value="Contanti"><option value="Assegno"><option value="Carta di pagamento"><option value="Compensata con nota di credito"></datalist>
       <div class="modal-actions">
         <button class="btn-secondary" onclick="closeFvModal()">Annulla</button>
         <button class="btn-new" onclick="salvaFatturaVendita()">Salva</button>
@@ -1473,6 +1474,7 @@ if (typeof SUPABASE_URL === 'undefined') {
               <option>Assegno</option>
               <option>PayPal</option>
               <option>RID/Addebito diretto</option>
+              <option>Compensata con nota di credito</option>
               <option>Altro</option>
             </select>
           </div>
@@ -7586,7 +7588,7 @@ function renderFattureVendita() {
   document.getElementById('fvTbody').innerHTML = lista.map(f => {
     const scaduta = !f.bozza && f.stato === 'DA INCASSARE' && f.data_scadenza && f.data_scadenza < oggi;
     const badge = f.bozza ? `<span style="color:#b45309;font-weight:600">📝 Bozza</span><div style="font-size:10px;color:var(--text3)">non ancora emessa</div>` : f.stato === 'INCASSATA'
-      ? `<span style="color:var(--attivo);font-weight:600">✔ Incassata</span>${f.data_incasso ? `<div style="font-size:10px;color:var(--text3)">${fvData(f.data_incasso)}</div>` : ''}`
+      ? (cmpEV(f) ? cmpBadge(f.modalita_incasso, f.data_incasso) : `<span style="color:var(--attivo);font-weight:600">✔ Incassata</span>${f.data_incasso ? `<div style="font-size:10px;color:var(--text3)">${fvData(f.data_incasso)}</div>` : ''}`)
       : `<span style="color:var(--cessato);font-weight:600">Da incassare</span>`;
     return `<tr style="cursor:pointer;${f.bozza ? 'background:rgba(245,158,11,.10)' : ''}" onclick="openFatturaVenditaModal('${f.id}')">
       <td style="${td};font-weight:500">${ragibEsc(f.cliente_nome || '')}</td>
@@ -7625,7 +7627,7 @@ function openFatturaVenditaModal(id) {
     inp('totale', 'Totale (€)', 'number', false, 'step="0.01"') + inp('data_scadenza', 'Scadenza pagamento', 'date') +
     sel('split_payment', 'Split payment (IVA versata dall\'Ente)', [['false', 'No'], ['true', 'Sì — incassabile solo l\'imponibile']]) +
     sel('stato', 'Stato', [['DA INCASSARE', 'Da incassare'], ['INCASSATA', 'Incassata'], ['BOZZA', '📝 Bozza (non ancora emessa)']]) + inp('data_incasso', 'Data incasso', 'date') +
-    inp('modalita_incasso', 'Modalità di incasso (bonifico, contanti…)', 'text', true) +
+    inp('modalita_incasso', 'Modalità di incasso (bonifico, contanti, compensata con nota di credito…)', 'text', true, 'list="fvModDl" autocomplete="off"') +
     inp('descrizione', 'Descrizione', 'text', true) +
     `<div style="grid-column:1/-1;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);margin-top:4px;border-top:1px solid var(--border);padding-top:8px">Documenti correlati</div>` +
     inp('rif_cup', 'Codice CUP') + inp('rif_cig', 'Codice CIG') + inp('rif_documento', 'N° documento correlato') + inp('rif_data', 'Data documento correlato', 'date') +
@@ -7705,7 +7707,19 @@ function fvDownloadCsv(csv, nome) {
 
 
 
+function pagSetModalita(v) {
+  const el = document.getElementById('pag-modalita'); v = v || '';
+  if (v && ![...el.options].some(o => o.value === v || o.text === v)) { const o = document.createElement('option'); o.textContent = v; o.dataset.dyn = '1'; el.appendChild(o); }
+  [...el.options].filter(o => o.dataset.dyn && o.text !== v).forEach(o => o.remove());
+  el.value = v;
+}
 // ════════════════════ CONTABILITÀ (scheda unica cliente + fornitore) ════════════════════
+// "Compensata con nota di credito": modalità di incasso/pagamento. Riconosce anche il vecchio testo "Compensazione NC: ..."
+const CMP_LABEL = 'Compensata con nota di credito';
+const cmpE = m => /^(compensata con nota di credito|compensazione nc)/i.test(String(m || '').trim());
+const cmpEV = f => f.stato === 'INCASSATA' && cmpE(f.modalita_incasso);
+const cmpEA = f => f.stato === 'PAGATA' && cmpE(f.modalita_pag);
+const cmpBadge = (m, data, verbo) => `<span style="color:#7c3aed;font-weight:600" title="${ragibEsc(m || '')}">⚖ ${CMP_LABEL}</span>${data ? `<div style="font-size:10px;color:var(--text3)">${fvData(data)}</div>` : ''}`;
 let _ctSel = null;
 const ctPiva = x => { const a = String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^IT(?=\d{11}$)/, ''); return /^\d{9,11}$/.test(a) ? a.padStart(11, '0') : a; };
 const ctNome = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -7764,11 +7778,11 @@ function selezionaContabilita(key) {
   const badge = (ok, a, b) => ok ? `<span style="color:var(--attivo);font-weight:600">✔ ${a}</span>` : `<span style="color:var(--cessato);font-weight:600">${b}</span>`;
   const vend = e.vend.map(f => `<tr style="cursor:pointer;${f.bozza ? 'background:rgba(245,158,11,.10)' : (f.stato === 'INCASSATA' ? 'background:rgba(22,163,74,.07)' : 'background:rgba(220,38,38,.06)')}" onclick="openFatturaVenditaModal('${f.id}')">
       <td style="${td}">${f.bozza ? 'BOZZA' : ragibEsc(f.numero)}</td><td style="${td}">${fvData(f.data_fattura)}</td><td style="${td}">${ragibEsc(f.spettacolo || '')}</td><td style="${td};text-align:right">${fvEuro(f.totale)}${f.split_payment ? `<div style="font-size:10px;font-weight:400;color:var(--text3)">split: incassabile ${fvEuro(f.imponibile)}</div>` : ''}</td><td style="${td}">${fvData(f.data_scadenza)}</td>
-      <td style="${td}">${f.bozza ? '<span style="color:#b45309;font-weight:600">📝 Bozza</span>' : badge(f.stato === 'INCASSATA', 'Incassata' + (f.data_incasso ? ' ' + fvData(f.data_incasso) : ''), 'Da incassare')}</td></tr>`).join('')
+      <td style="${td}">${f.bozza ? '<span style="color:#b45309;font-weight:600">📝 Bozza</span>' : cmpEV(f) ? cmpBadge(f.modalita_incasso, f.data_incasso) : badge(f.stato === 'INCASSATA', 'Incassata' + (f.data_incasso ? ' ' + fvData(f.data_incasso) : ''), 'Da incassare')}</td></tr>`).join('')
     || `<tr><td colspan="6" style="padding:14px;text-align:center;color:var(--text3);font-size:12px">Nessuna fattura emessa</td></tr>`;
   const acq = e.acq.slice().sort((a, b) => String(b.data_fattura).localeCompare(String(a.data_fattura))).map(f => `<tr style="cursor:pointer;${f.stato === 'PAGATA' ? 'background:rgba(22,163,74,.07)' : 'background:rgba(220,38,38,.06)'}" onclick="openPagamentoModal('${f.id}')">
       <td style="${td}">${ragibEsc(f.numero)}</td><td style="${td}">${fvData(f.data_fattura)}</td><td style="${td}">${ragibEsc(f.codice_spett || '')}</td><td style="${td};text-align:right">${fvEuro(parseFloat(f.totale) || 0)}</td>
-      <td style="${td}">${badge(f.stato === 'PAGATA', 'Pagata' + (f.data_pag ? ' ' + fvData(f.data_pag) : ''), 'Da pagare')}</td></tr>`).join('')
+      <td style="${td}">${cmpEA(f) ? cmpBadge(f.modalita_pag, f.data_pag) : badge(f.stato === 'PAGATA', 'Pagata' + (f.data_pag ? ' ' + fvData(f.data_pag) : ''), 'Da pagare')}</td></tr>`).join('')
     || `<tr><td colspan="5" style="padding:14px;text-align:center;color:var(--text3);font-size:12px">Nessuna fattura ricevuta</td></tr>`;
   let link = '';
   if (adm && e.cliente) {
@@ -7782,6 +7796,7 @@ function selezionaContabilita(key) {
     ${link}
     ${ctAnagraficaHtml(e)}
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">${kpi('Da incassare', e.incassare, 'var(--cessato)')}${kpi('Incassato', e.incassato, 'var(--attivo)')}${kpi('Da pagare', e.pagare, 'var(--cessato)')}${kpi('Pagato', e.pagato, 'var(--attivo)')}</div>
+    ${(() => { const nv = e.vend.filter(f => !f.bozza && cmpEV(f)).length, na = e.acq.filter(cmpEA).length; return nv + na ? `<div style="font-size:12px;color:#7c3aed;font-weight:600;margin:-4px 0 14px">⚖ ${nv + na} document${nv + na === 1 ? 'o chiuso' : 'i chiusi'} per compensazione con nota di credito (${nv} emess${nv === 1 ? 'o' : 'i'}, ${na} ricevut${na === 1 ? 'o' : 'i'}): gli importi sono compresi in Incassato/Pagato e si annullano con la nota di credito.</div>` : ''; })()}
     ${e.cliente && e.forn ? `<div style="border:2px solid ${saldo >= 0 ? 'var(--attivo)' : 'var(--cessato)'};border-radius:10px;padding:12px 16px;margin-bottom:22px;font-size:14px"><strong>Saldo netto: ${fvEuro(Math.abs(saldo))}</strong> — ${saldo > 0 ? 'ti deve ancora questa somma (da incassare − da pagare)' : saldo < 0 ? 'gli devi ancora questa somma (da pagare − da incassare)' : 'in pareggio'}</div>` : ''}
     ${e.cliente ? `<div style="font-weight:600;margin:6px 0">Fatture emesse (da incassare / incassate)</div>
     <table style="border-collapse:collapse;width:100%;margin-bottom:22px"><thead><tr><th style="${th};text-align:left">N°</th><th style="${th};text-align:left">Data</th><th style="${th};text-align:left">Spettacolo</th><th style="${th};text-align:right">Totale</th><th style="${th};text-align:left">Scadenza</th><th style="${th};text-align:left">Stato</th></tr></thead><tbody>${vend}</tbody></table>` : ''}
@@ -7834,9 +7849,9 @@ function stampaScheda(o) {
   win.document.write(html); win.document.close();
 }
 const spVend = f => [f.bozza ? 'BOZZA' : f.numero, fvData(f.data_fattura), f.spettacolo || '', f.split_payment ? { html: `${fvEuro(f.imponibile)}<br><span style="font-size:8px;color:#666">split payment (tot. ${fvEuro(f.totale)})</span>` } : fvEuro(f.totale), fvData(f.data_scadenza),
-  { html: f.bozza ? '<span class="bz">Bozza</span>' : (f.stato === 'INCASSATA' ? `<span class="ok">Incassata${f.data_incasso ? ' ' + fvData(f.data_incasso) : ''}</span>` : '<span class="no">Da incassare</span>') }];
+  { html: f.bozza ? '<span class="bz">Bozza</span>' : (cmpEV(f) ? `<span class="ok">Compensata con nota di credito${f.data_incasso ? ' ' + fvData(f.data_incasso) : ''}</span>` : f.stato === 'INCASSATA' ? `<span class="ok">Incassata${f.data_incasso ? ' ' + fvData(f.data_incasso) : ''}</span>` : '<span class="no">Da incassare</span>') }];
 const spAcq = f => [f.numero, fvData(f.data_fattura), f.codice_spett || '', fvEuro(parseFloat(f.totale) || 0),
-  { html: f.stato === 'PAGATA' ? `<span class="ok">Pagata${f.data_pag ? ' ' + fvData(f.data_pag) : ''}</span>` : '<span class="no">Da pagare</span>' }];
+  { html: cmpEA(f) ? `<span class="ok">Compensata con nota di credito${f.data_pag ? ' ' + fvData(f.data_pag) : ''}</span>` : f.stato === 'PAGATA' ? `<span class="ok">Pagata${f.data_pag ? ' ' + fvData(f.data_pag) : ''}</span>` : '<span class="no">Da pagare</span>' }];
 const spColV = ['N°', 'Data', 'Spettacolo', 'Totale', 'Scadenza', 'Stato'], spColA = ['N°', 'Data', 'Spettacolo', 'Totale', 'Stato'];
 const ctAcquistiDi = f => fatture.filter(x => ctNome(x.fornitore) === ctNome(f.ragione_sociale)).sort((a, b) => String(b.data_fattura).localeCompare(String(a.data_fattura)));
 const ctTotAcq = l => ({ pagare: l.filter(x => x.stato !== 'PAGATA').reduce((a, x) => a + (parseFloat(x.totale) || 0), 0), pagato: l.filter(x => x.stato === 'PAGATA').reduce((a, x) => a + (parseFloat(x.totale) || 0), 0) });
@@ -7925,7 +7940,7 @@ async function confermaCompensazione() {
   const net = docs.reduce((a, x) => a + x.imp, 0), data = document.getElementById('cmpData').value, nota = document.getElementById('cmpNote').value.trim();
   if (!data) { showToast('Inserisci la data di chiusura', 'error'); return; }
   if (Math.abs(net) >= 0.005 && !confirm(`Il saldo è ${fvEuro(net)}: verrà considerato ${c.tipo === 'vendita' ? 'incassato' : 'pagato'} in denaro. Continuare?`)) return;
-  const mod = 'Compensazione NC: ' + docs.map(x => x.num).join(' / ');
+  const mod = CMP_LABEL + ': ' + docs.map(x => x.num).join(' / ');
   try {
     for (const x of docs) {
       if (c.tipo === 'vendita') await fvPatch('fatture_vendita', x.id, { stato: 'INCASSATA', data_incasso: data, modalita_incasso: mod });
@@ -9600,7 +9615,7 @@ function openPagamentoModal(id) {
   if (!f) return;
   document.getElementById('pagamentoModalTitle').textContent = `💶 Pagamento — ${f.fornitore} ${f.numero}`;
   document.getElementById('pag-data').value      = f.data_pag     || '';
-  document.getElementById('pag-modalita').value  = f.modalita_pag || '';
+  pagSetModalita(f.modalita_pag);
   document.getElementById('pag-note').value      = f.note_pag     || '';
   document.getElementById('pag-upload-status').textContent = '';
   caricaRicevuteFattura(id, f.fornitore);
@@ -9722,7 +9737,7 @@ function openRicevuteModal(fatId, fornitore) {
   const f = fatture.find(x=>x.id===fatId);
   document.getElementById('pagamentoModalTitle').textContent = `📎 Ricevute — ${fornitore}`;
   document.getElementById('pag-data').value     = f?.data_pag||'';
-  document.getElementById('pag-modalita').value = f?.modalita_pag||'';
+  pagSetModalita(f?.modalita_pag);
   document.getElementById('pag-note').value     = f?.note_pag||'';
   document.getElementById('pag-upload-status').textContent = '';
   caricaRicevuteFattura(fatId, fornitore);
