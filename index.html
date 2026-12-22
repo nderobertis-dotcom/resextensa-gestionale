@@ -9109,12 +9109,15 @@ async function salvaFattura() {
         if (r.ok) fileId = (await r.json()).id;
       }
 
+      // Note di credito (TD04): importi salvati in negativo, come nelle fatture di vendita
+      const sgnNC = v => d.tipoDoc === 'TD04' ? (-Math.abs(parseFloat(v) || 0)).toFixed(2) : String(v || '');
+      const impS = sgnNC(d.imponibile), ivaS = sgnNC(d.iva), totS = sgnNC(d.totale);
       // Salva riga
       if (typeof SUPABASE_URL !== 'undefined' && SUPABASE_URL) {
         const payload = {
           id: newId, file_id: fileId, nome_file: nomeFile,
           fornitore: d.fornitore, numero: d.numero, data_fattura: d.data,
-          imponibile: String(d.imponibile||''), iva: String(d.iva||''), totale: String(d.totale||''),
+          imponibile: impS, iva: ivaS, totale: totS,
           stato: 'DA PAGARE', data_pag: '', modalita_pag: '', note_pag: '', note: '',
           codice_spett: d.codice_spett || '', sort_order: Math.floor(Date.now() / 1000),
         };
@@ -9122,7 +9125,7 @@ async function salvaFattura() {
         if (!rSb.ok) throw new Error(await rSb.text());
       } else {
         const row = [newId, fileId, nomeFile, d.fornitore, d.numero, d.data,
-                     d.imponibile, d.iva, d.totale, 'DA PAGARE', '', '', '', '',
+                     impS, ivaS, totS, 'DA PAGARE', '', '', '', '',
                      d.codice_spett || ''];
         await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(FAT_SHEET+'!A:O')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
           method: 'POST',
