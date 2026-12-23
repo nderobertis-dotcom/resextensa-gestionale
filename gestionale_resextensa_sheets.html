@@ -11576,6 +11576,13 @@ async function freezeAgibSheets() {
   showToast('Foglio Agibilita svuotato', 'success');
 }
 
+const MAIL_AGIB = {
+  from: 'nico.derobertis@resextensa.it',
+  to: 'saveriocatacchio@gmail.com',
+  cc: 'filippoalessandrini68@gmail.com, direzione@resextensa.it',
+  bcc: 'nderobertis@gmail.com'
+};
+
 function openInvioAgibModal(id) {
   const p = agibPratiche.find(x=>x.id===id);
   if (!p) return;
@@ -11584,7 +11591,15 @@ function openInvioAgibModal(id) {
     <input type="hidden" id="invio_pratica_id" value="${id}">
     <div class="modal-field full">
       <div class="modal-label">Destinatari (separati da virgola)</div>
-      <input type="text" class="edit-input" id="invio_to" placeholder="email1@esempio.it, email2@esempio.it">
+      <input type="text" class="edit-input" id="invio_to" value="${MAIL_AGIB.to}" placeholder="email1@esempio.it, email2@esempio.it">
+    </div>
+    <div class="modal-field full">
+      <div class="modal-label">Cc</div>
+      <input type="text" class="edit-input" id="invio_cc" value="${MAIL_AGIB.cc}">
+    </div>
+    <div class="modal-field full">
+      <div class="modal-label">Ccn (copia nascosta)</div>
+      <input type="text" class="edit-input" id="invio_bcc" value="${MAIL_AGIB.bcc}">
     </div>
     <div class="modal-field full">
       <div class="modal-label">Oggetto</div>
@@ -11600,7 +11615,7 @@ Cordiali saluti,
 RESEXTENSA Ass. Culturale — Bari</textarea>
     </div>
     <div style="font-size:11px;color:var(--text3);margin-top:4px">
-      ⚠️ Il client email si aprirà con i campi precompilati.<br>
+      ⚠️ Si aprirà Gmail con i campi precompilati, mittente ${MAIL_AGIB.from}.<br>
       <b>Ricorda di allegare il PDF</b> generato con il pulsante 📄 Genera PDF.<br>
       La pratica verrà segnata automaticamente come INVIATA.
     </div>`;
@@ -11624,8 +11639,14 @@ async function inviaAgibilita() {
 
   document.getElementById('agibInvioModal').classList.remove('open');
 
-  // Apre client email con campi precompilati
-  const mailto = `mailto:${destinatari.join(',')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message + '\n\nIn allegato la Comunicazione di Agibilità ' + id + '.')}`;
+  // Apre Gmail (account mittente MAIL_AGIB.from) con campi precompilati
+  const lista = v => (document.getElementById(v).value || '').split(',').map(e=>e.trim()).filter(e=>e.includes('@')).join(',');
+  const mailto = 'https://mail.google.com/mail/?view=cm&fs=1&authuser=' + encodeURIComponent(MAIL_AGIB.from)
+    + '&to=' + encodeURIComponent(destinatari.join(','))
+    + '&cc=' + encodeURIComponent(lista('invio_cc'))
+    + '&bcc=' + encodeURIComponent(lista('invio_bcc'))
+    + '&su=' + encodeURIComponent(subject)
+    + '&body=' + encodeURIComponent(message + '\n\nIn allegato la Comunicazione di Agibilità ' + id + '.');
   window.open(mailto, '_blank');
 
   // Segna come INVIATA e salva destinatari
