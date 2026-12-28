@@ -5551,17 +5551,25 @@ async function salvaFornitoriImportati() {
   try {
     checkTokenAndRefresh();
     for (const c of fixes) await sheetsUpdate(`${FORN_SHEET}!D${c.fix.idx + 2}`, [[c.fix.a]], true);
-    if (rows.length) {
-      const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(FORN_SHEET+'!A:M')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-        method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: rows })
-      });
-      if (!r.ok) throw new Error(await r.text());
-    }
+    if (rows.length) await fornAppendRighe(rows);
     showToast(`✅ ${rows.length} fornitori aggiunti, ${fixes.length} P.IVA corrette`, 'success');
     chiudiFornImport();
     await loadFornitori();
   } catch(e) { showToast('Errore salvataggio: ' + (e.message || e), 'error'); }
+}
+
+// Scrive righe nel foglio Fornitori a partire dalla prima riga libera di A:M (l'append automatico di Sheets
+// puo' "agganciarsi" a una tabella spostata in colonna M+). Ripulisce anche eventuali scarti nelle colonne N:Y.
+async function fornAppendRighe(rows) {
+  const g = await sheetsGet(`${FORN_SHEET}!B:B`);
+  const col = (g.values || []);
+  let ultima = 1;                                   // riga 1 = intestazione
+  col.forEach((v, i) => { if (v && v[0] && String(v[0]).trim()) ultima = i + 1; });
+  const primo = ultima + 1;
+  // scarti di vecchi append errati (da M in poi, sotto l'ultima riga reale)
+  try { await sheetsClear(`${FORN_SHEET}!M${primo}:Y2000`); } catch (e) { console.warn('pulizia scarti', e); }
+  await sheetsUpdate(`${FORN_SHEET}!A${primo}:M${primo + rows.length - 1}`, rows, true);
+  return primo;
 }
 
 function updateFornitoriStats() {
@@ -5746,11 +5754,7 @@ async function salvaFornitore() {
     const row = [newId, g('ragione_sociale'), g('categoria'), g('piva'), g('cf_fornitore'),
                  g('referente'), g('telefono'), g('email'), g('indirizzo'), g('citta'), g('stato')||'ATTIVO', g('pec'), g('note')];
     checkTokenAndRefresh();
-    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(FORN_SHEET+'!A:M')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer '+accessToken, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ values: [row] })
-    });
+    await fornAppendRighe([row]);
     showToast('Fornitore aggiunto', 'success');
   }
 
