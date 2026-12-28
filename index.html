@@ -7739,6 +7739,20 @@ function ctCostruisci() {
     out.push({ key: 'c:' + c.id, nome: c.ragione_sociale, piva: c.piva || (forn && forn.piva) || '', cliente: c, forn, auto });
   }
   for (const f of fornitori) if (!usati.has(f.id)) out.push({ key: 'f:' + f.id, nome: f.ragione_sociale, piva: f.piva, cliente: null, forn: f, auto: false });
+  // Fatture di acquisto di nominativi NON presenti in anagrafica Fornitori (es. appena importate):
+  // le colleghiamo per nome al cliente omonimo, altrimenti le mostriamo come fornitore "da anagrafare"
+  const nomiForn = new Set(out.filter(e => e.forn).map(e => ctNome(e.forn.ragione_sociale)));
+  const orfani = new Map();
+  for (const f of fatture) {
+    const k = ctNome(f.fornitore); if (!k || String(f.fornitore).startsWith('⚠') || nomiForn.has(k)) continue;
+    if (!orfani.has(k)) orfani.set(k, f.fornitore);
+  }
+  for (const [k, nome] of orfani) {
+    const e = out.find(x => x.cliente && !x.forn && ctNome(x.cliente.ragione_sociale) === k);
+    const pseudo = { id: '', ragione_sociale: nome, piva: e ? e.piva : '', orfano: true };
+    if (e) { e.forn = pseudo; e.auto = false; }
+    else out.push({ key: 'o:' + k, nome, piva: '', cliente: null, forn: pseudo, auto: false });
+  }
   for (const e of out) {
     e.vend = e.cliente ? fattureVendita.filter(f => f.cliente_id === e.cliente.id) : [];
     e.acq = e.forn ? fatture.filter(f => ctNome(f.fornitore) === ctNome(e.forn.ragione_sociale)) : [];
@@ -7763,7 +7777,7 @@ function renderContabilitaLista() {
   set('ct-stat-inc', fvEuro(dati.reduce((a, e) => a + e.incassare, 0))); set('ct-stat-pag', fvEuro(dati.reduce((a, e) => a + e.pagare, 0)));
   document.getElementById('contabilitaList').innerHTML = lista.map(e => `<div class="contact-item${e.key === _ctSel ? ' selected' : ''}" onclick="selezionaContabilita('${e.key}')">
     <div style="min-width:0"><div class="contact-name">${ragibEsc(e.nome)}</div>
-    <div style="font-size:10px;color:var(--text3)">${e.cliente ? '<span style="color:var(--attivo)">Cliente</span>' : ''}${e.cliente && e.forn ? ' + ' : ''}${e.forn ? '<span style="color:var(--accent)">Fornitore</span>' : ''}${e.incassare > 0 ? ` · da incassare ${fvEuro(e.incassare)}` : ''}${e.pagare > 0 ? ` · da pagare ${fvEuro(e.pagare)}` : ''}</div></div></div>`).join('')
+    <div style="font-size:10px;color:var(--text3)">${e.cliente ? '<span style="color:var(--attivo)">Cliente</span>' : ''}${e.cliente && e.forn ? ' + ' : ''}${e.forn ? '<span style="color:var(--accent)">Fornitore</span>' + (e.forn.orfano ? '<span title="Non presente in anagrafica Fornitori: usa 📥 Da fatture" style="color:#b26a00"> ⚠</span>' : '') : ''}${e.incassare > 0 ? ` · da incassare ${fvEuro(e.incassare)}` : ''}${e.pagare > 0 ? ` · da pagare ${fvEuro(e.pagare)}` : ''}</div></div></div>`).join('')
     || '<div style="padding:20px;text-align:center;font-size:12px;color:var(--text3)">Nessun nominativo</div>';
 }
 
@@ -7787,7 +7801,7 @@ function selezionaContabilita(key) {
   let link = '';
   if (adm && e.cliente) {
     link = e.forn
-      ? `<div style="font-size:11px;color:var(--text3);margin-bottom:14px">Fornitore collegato: <strong>${ragibEsc(e.forn.ragione_sociale)}</strong> (${e.auto ? 'abbinato per P.IVA' : 'collegato a mano'}) ${e.cliente.fornitore_id ? `<button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctScollega('${e.cliente.id}')">Scollega</button>` : `<button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctCollega('${e.cliente.id}', '${e.forn.id}')">Conferma il collegamento</button>`}</div>`
+      ? `<div style="font-size:11px;color:var(--text3);margin-bottom:14px">Fornitore collegato: <strong>${ragibEsc(e.forn.ragione_sociale)}</strong> (${e.forn.orfano ? 'abbinato per nome — non ancora in anagrafica Fornitori' : e.auto ? 'abbinato per P.IVA' : 'collegato a mano'}) ${e.cliente.fornitore_id ? `<button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctScollega('${e.cliente.id}')">Scollega</button>` : `<button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctCollega('${e.cliente.id}', '${e.forn.id}')">Conferma il collegamento</button>`}</div>`
       : `<div style="font-size:11px;margin-bottom:14px;color:var(--text3)">È anche un fornitore? <select id="ctForn" class="edit-input" style="font-size:11px;max-width:260px;display:inline-block"><option value="">— scegli fornitore —</option>${fornitori.map(f => `<option value="${f.id}">${ragibEsc(f.ragione_sociale)}</option>`).join('')}</select> <button class="btn-export" style="font-size:10px;padding:2px 8px" onclick="ctCollega('${e.cliente.id}')">🔗 Collega</button></div>`;
   }
   document.getElementById('contabilitaDetail').innerHTML = `<div style="padding:24px 28px;max-width:1000px">
